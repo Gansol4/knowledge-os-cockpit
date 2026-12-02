@@ -21,7 +21,7 @@ type Participant = {
   } | null
   alerts?: string[]
   open_cases?: { title: string; days_open: number; updates: number; last_update: { at: string; trend: string; text: string } | null }[]
-  recent: { id: string; title: string; type: string; category: string | null; status: string; created_at: string }[]
+  recent: { id: string; title: string; type: string; category: string | null; status: string; created_at: string; due_at?: string | null }[]
 }
 
 type Briefing = {
@@ -31,6 +31,7 @@ type Briefing = {
   participants: Participant[]
   items: { id: string; title: string; type: string; status: string; due_at: string | null; link: 'direct' | 'scope'; description: string | null }[]
   goals: { id: string; title: string; status: string }[]
+  group_items?: { id: string; title: string; type: string; status: string; group: string; due_at: string | null; created_at: string }[]
   pending_validation: number
 }
 
@@ -148,8 +149,20 @@ export default function BriefingView({ eventId }: { eventId: string }) {
         ))}
       </section>
 
+      {(data.group_items?.length ?? 0) > 0 && (
+        <section className="b-section">
+          <h4>👥 Em aberto no grupo ({[...new Set(data.group_items!.map((i) => i.group))].join(', ')})</h4>
+          {data.group_items!.map((i) => (
+            <div key={i.id} className="small">
+              <span className={`badge type-${i.type}`}>{ITEM_TYPES[i.type] ?? i.type}</span> {i.title}
+              <span className="muted">{i.due_at ? ` · prazo ${fmtDate(i.due_at)}` : ` · ${fmtDate(i.created_at)}`}</span>
+            </div>
+          ))}
+        </section>
+      )}
+
       <section className="b-section">
-        <h4>👥 Quem participa ({data.participants.length})</h4>
+        <h4>👥 Quem participa ({data.participants.length}) · registos em aberto</h4>
         {data.participants.length === 0 && (
           <div className="muted small">Sem participantes registados. Diz no WhatsApp, por exemplo, "o Luke vem ao treino".</div>
         )}
@@ -159,13 +172,15 @@ export default function BriefingView({ eventId }: { eventId: string }) {
               <b>{p.name}</b> <span className="muted">{PERSON_TYPES[p.type] ?? p.type}{p.position ? ` · ${p.position}` : ''}</span>
             </div>
             {p.recent.map((r) => (
-              <div key={r.id} className="small muted">• {r.title} ({fmtDate(r.created_at)})</div>
+              <div key={r.id} className="small muted">
+                • {r.title} ({r.due_at ? `prazo ${fmtDate(r.due_at)}` : fmtDate(r.created_at)})
+              </div>
             ))}
           </div>
         ))}
         {quiet.length > 0 && (
           <div className="small muted" style={{ marginTop: 6 }}>
-            Sem registos recentes: {quiet.map((p) => p.name).join(', ')}
+            Sem registos em aberto: {quiet.map((p) => p.name).join(', ')}
           </div>
         )}
       </section>
