@@ -151,7 +151,7 @@ export default function BriefingView({ eventId }: { eventId: string }) {
 
       {(data.group_items?.length ?? 0) > 0 && (
         <section className="b-section">
-          <h4>👥 Em aberto no grupo ({[...new Set(data.group_items!.map((i) => i.group))].join(', ')})</h4>
+          <h4>👥 Em aberto no grupo, 14 dias ({[...new Set(data.group_items!.map((i) => i.group))].join(', ')})</h4>
           {data.group_items!.map((i) => (
             <div key={i.id} className="small">
               <span className={`badge type-${i.type}`}>{ITEM_TYPES[i.type] ?? i.type}</span> {i.title}
@@ -162,7 +162,7 @@ export default function BriefingView({ eventId }: { eventId: string }) {
       )}
 
       <section className="b-section">
-        <h4>👥 Quem participa ({data.participants.length}) · registos em aberto</h4>
+        <h4>👥 Quem participa ({data.participants.length}) · em aberto (14 dias)</h4>
         {data.participants.length === 0 && (
           <div className="muted small">Sem participantes registados. Diz no WhatsApp, por exemplo, "o Luke vem ao treino".</div>
         )}
@@ -180,7 +180,7 @@ export default function BriefingView({ eventId }: { eventId: string }) {
         ))}
         {quiet.length > 0 && (
           <div className="small muted" style={{ marginTop: 6 }}>
-            Sem registos em aberto: {quiet.map((p) => p.name).join(', ')}
+            Sem registos em aberto nos últimos 14 dias: {quiet.map((p) => p.name).join(', ')}
           </div>
         )}
       </section>
