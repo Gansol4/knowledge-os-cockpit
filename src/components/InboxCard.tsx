@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import * as A from '../lib/actions'
-import { fmtDateTime, fmtEvent, fromLocalInput, toLocalInput } from '../lib/format'
+import { fmtDateTime, fmtEvent, fromLocalInput, nextWeeklyReview, toLocalInput } from '../lib/format'
 import { ITEM_STATUSES, ITEM_TYPES, REVIEW_RESULTS, TREND_LABELS, type InboxItem, type Ref, type Refs } from '../lib/types'
 import LinkEditor from './LinkEditor'
 import MentionResolver from './MentionResolver'
@@ -234,7 +234,23 @@ export default function InboxCard({ item, refs, onChanged, mode = 'inbox', start
               ✓ Validar
             </button>
           )}
+          {!['Completed', 'Archived'].includes(item.status) && (
+            item.review_rule === 'case' ? (
+              <button className="ghost" disabled={busy} onClick={() => act(() => A.stopTracking(item.id, nextWeeklyReview()))}
+                title="Volta à revisão de domingo; o histórico fica">
+                Parar de acompanhar
+              </button>
+            ) : (
+              <button disabled={busy} onClick={() => act(() => A.startTracking(item.id))}
+                title="No fecho das 21:30 pergunto como esteve (mantém-se · melhorou · piorou · já passou)">
+                📈 Acompanhar
+              </button>
+            )
+          )}
         </footer>
+      )}
+      {mode === 'item' && item.review_rule === 'case' && (
+        <p className="small muted">📈 Em acompanhamento: feedback no fecho de cada dia (21:30).</p>
       )}
     </article>
   )

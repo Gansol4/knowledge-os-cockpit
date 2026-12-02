@@ -239,3 +239,14 @@ export async function ignoreMention(m: Mention, itemId: string) {
 export async function addUpdate(itemId: string, content: string, trend: string) {
   await run(supabase.from('item_updates').insert({ item_id: itemId, content, trend, source: 'Cockpit' }))
 }
+
+// Acompanhamento (como os casos de saúde): revisto no fecho de cada dia, com feedback mantém-se/melhorou/piorou
+export async function startTracking(itemId: string) {
+  await run(supabase.from('items').update({ review_rule: 'case', carry_overs: 0, updated_at: now() }).eq('id', itemId))
+  await recomputeReview(itemId)
+}
+
+// Parar de acompanhar: volta à revisão de domingo (o histórico de atualizações fica)
+export function stopTracking(itemId: string, nextSunday: string) {
+  return run(supabase.from('items').update({ review_rule: 'manual', next_review_at: nextSunday, updated_at: now() }).eq('id', itemId))
+}
