@@ -294,3 +294,15 @@ td.up, td.down { color: var(--text); }
 .uvt-row.edge-them { background: color-mix(in srgb, var(--s2) 10%, transparent); }
 .uvt-row.edge-them .uvt-mark { color: var(--s2); }
 @media (max-width: 520px) { .uvt-row { grid-template-columns: 1fr minmax(96px, 1.2fr) 1fr; font-size: 0.82rem; } .uvt-hint { display: none; } }
+
+/* Scouting: campos do PowerPoint por jogador */
+.scout-ppt { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 6px; }
+.scout-ppt summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.scout-ppt[open] summary { margin-bottom: 6px; }
+.scout-ppt label { display: block; margin: 6px 0 2px; font-weight: 600; }
+.ppt-meta { display: grid; grid-template-columns: 1fr 1.4fr 1.2fr; gap: 6px; }
+.ppt-meta input, .suggest-field input, .suggest-field textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; }
+.suggest-field { position: relative; }
+.suggest-field textarea { resize: vertical; }
+.small-btn { font-size: 12px; padding: 2px 8px; margin-top: 2px; }
+@media (max-width: 520px) { .ppt-meta { grid-template-columns: 1fr; } }

@@ -170,6 +170,8 @@ export async function loadTeams(): Promise<Team[]> {
   return (data ?? []) as Team[]
 }
 
+export const SEASON_EXTRA_COLS = 'team_id, opponent_id, season, competition, tov, blk, fg2m, fg2a, fg3a'
+
 export async function loadScoutData(teamId: string) {
   const [g, t, p, s, pl, all] = await Promise.all([
     supabase.from('stat_games').select('id, round, game_date, home_team_id, away_team_id, home_pts, away_pts, home:home_team_id(name, short_name), away:away_team_id(name, short_name)')
@@ -178,20 +180,35 @@ export async function loadScoutData(teamId: string) {
     supabase.from('stat_player_game_adv').select('*').eq('team_id', teamId),
     supabase.from('stat_team_season').select('*'),
     supabase.from('stat_players').select('id, name, team_id').eq('team_id', teamId),
-    supabase.from('stat_team_game_adv').select('opponent_id, season, competition, tov'),
+    supabase.from('stat_team_game_adv').select(SEASON_EXTRA_COLS),
   ])
   const err = g.error ?? t.error ?? p.error ?? s.error ?? pl.error ?? all.error
   if (err) throw err
-  // Perdas forçadas por jogo (= perdas dos adversários de cada equipa), que a view da época não tem
-  const forced = new Map<string, { sum: number; games: number }>()
+  // O que a view da época não tem: perdas forçadas por jogo (= perdas dos adversários), desarmes e triplos tentados
+  // por jogo e 2 pts % (pelos totais) — usados no "us vs them" e no PowerPoint
+  type Acc = { games: number; tov: number; blk: number; fg2m: number; fg2a: number; fg3a: number }
+  const acc = new Map<string, Acc>()
+  const add = (k: string, f: (a: Acc) => void) => {
+    const a = acc.get(k) ?? { games: 0, tov: 0, blk: 0, fg2m: 0, fg2a: 0, fg3a: 0 }
+    f(a)
+    acc.set(k, a)
+  }
   for (const r of (all.data ?? []) as Row[]) {
-    const k = `${r.opponent_id}|${r.season}|${r.competition}`
-    const x = forced.get(k) ?? { sum: 0, games: 0 }
-    forced.set(k, { sum: x.sum + (n(r.tov) ?? 0), games: x.games + 1 })
+    add(`opp|${r.opponent_id}|${r.season}|${r.competition}`, (a) => { a.games++; a.tov += n(r.tov) ?? 0 })
+    add(`own|${r.team_id}|${r.season}|${r.competition}`, (a) => {
+      a.games++; a.blk += n(r.blk) ?? 0; a.fg2m += n(r.fg2m) ?? 0; a.fg2a += n(r.fg2a) ?? 0; a.fg3a += n(r.fg3a) ?? 0
+    })
   }
   const season = ((s.data ?? []) as Row[]).map((r) => {
-    const x = forced.get(`${r.team_id}|${r.season}|${r.competition}`)
-    return { ...r, opp_tov: x?.games ? x.sum / x.games : null } as Row
+    const k = `${r.team_id}|${r.season}|${r.competition}`
+    const o = acc.get(`opp|${k}`), m = acc.get(`own|${k}`)
+    return {
+      ...r,
+      opp_tov: o?.games ? o.tov / o.games : null,
+      blk: m?.games ? m.blk / m.games : null,
+      fg3a: m?.games ? m.fg3a / m.games : null,
+      fg2_pct: m?.fg2a ? (100 * m.fg2m) / m.fg2a : null,
+    } as Row
   })
   return {
     games: (g.data ?? []) as unknown as (Row & { home: { name: string; short_name: string | null }; away: { name: string; short_name: string | null } })[],

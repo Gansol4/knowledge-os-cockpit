@@ -32,3 +32,24 @@ export async function shareElementAsImage(el: HTMLElement, fileName: string, tit
   a.click()
   return 'Imagem descarregada — anexa-a no WhatsApp.'
 }
+
+// Partilha (telemóvel) ou descarrega (computador) um ficheiro já gerado, ex: o PowerPoint de scouting
+export async function shareOrDownload(blob: Blob, fileName: string, title: string, mime: string): Promise<string | null> {
+  const name = fileName.replace(/[^\w.-]+/g, '-')
+  const file = new File([blob], name, { type: mime })
+  if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({ files: [file], title })
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) throw e
+    }
+    return null
+  }
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+  return `${name} descarregado.`
+}

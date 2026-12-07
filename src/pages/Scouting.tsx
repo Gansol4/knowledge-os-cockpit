@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { shareElementAsImage } from '../lib/exportImage'
+import { shareElementAsImage, shareOrDownload } from '../lib/exportImage'
 import UsVsThem from '../components/UsVsThem'
 import { duels, rankOf } from '../lib/duels'
 import {
   RANKS, n, loadTeams, loadNextLeagueGames, loadScoutData, type Team, type NextGame, type Row,
 } from '../lib/stats'
-import { T, statLabel, duelText, playerTags, type Lang } from '../lib/scoutText'
+import { T, statLabel, duelText, playerTags, playerPlan, type Lang, type Plan } from '../lib/scoutText'
+import { loadNotes, saveNote, type NoteData, type Notes } from '../lib/scoutNotes'
 
 type Scout = Awaited<ReturnType<typeof loadScoutData>>
 const pct = (m: number, a: number) => (a ? Math.round((100 * m) / a) : null)
@@ -30,8 +31,6 @@ function summary(rows: Row[]) {
   }
 }
 
-const noteKey = (teamId: string, who: string) => `scout:${teamId}:${who}`
-
 // Scouting do adversário: equipa (perfil e posição na liga, últimos jogos, Benfica vs adversário) e ficha de cada jogador.
 // O relatório (ecrã, imagem, PDF e resumo) sai em inglês ou português; os botões ficam em português.
 export default function Scouting() {
@@ -42,7 +41,8 @@ export default function Scouting() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
-  const [edits, setEdits] = useState<Record<string, string>>({}) // notas alteradas nesta visita (o resto vem do dispositivo)
+  const [notesOf, setNotesOf] = useState<{ teamId: string; notes: Notes; shared: boolean } | null>(null)
+  const timers = useRef<Record<string, number>>({})
   const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'pt' ? 'pt' : 'en'))
   const ref = useRef<HTMLDivElement>(null)
   const L = T(lang)
@@ -72,7 +72,13 @@ export default function Scouting() {
 
   useEffect(() => {
     if (!teamId) return
-    loadScoutData(teamId).then((data) => setLoaded({ teamId, data })).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+    loadScoutData(teamId)
+      .then(async (data) => {
+        const nt = await loadNotes(teamId, ['team', ...data.current])
+        setNotesOf({ teamId, ...nt })
+        setLoaded({ teamId, data })
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
   }, [teamId])
 
   const team = teams.find((t) => t.id === teamId)
@@ -97,7 +103,7 @@ export default function Scouting() {
         const rs = [...rows].sort((a, b) => String(a.game_date).localeCompare(String(b.game_date)))
         const s = summary(rs)
         const last3 = rs.length >= 6 ? summary(rs.slice(-3)) : null
-        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: playerTags(s, last3, lang) }
+        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: playerTags(s, last3, lang), plan: playerPlan(s, lang) }
       })
       .sort((a, b) => b.s.min - a.s.min)
     const profile = RANKS.map((k) => {
@@ -114,17 +120,61 @@ export default function Scouting() {
     return { season, games, oppName, players, profile, strengths, weaknesses, teamsCount: data.season.length, own, h2h }
   }, [data, team, teams, lang])
 
-  // Nota de equipa ("team") ou de um jogador: a desta visita ou a guardada no dispositivo
-  const note = (who: string) => {
-    if (!team) return ''
-    const k = noteKey(team.id, who)
-    return k in edits ? edits[k] : localStorage.getItem(k) ?? ''
+  // Notas da equipa ("team") e de cada jogador (base de dados; sem a migration 039, só neste dispositivo)
+  const notes = notesOf?.teamId === teamId ? notesOf.notes : {}
+  const field = (who: string, k: keyof NoteData) => notes[who]?.[k] ?? ''
+  const note = (who: string) => field(who, 'note')
+
+  function setField(who: string, k: keyof NoteData, v: string) {
+    if (!team || !notesOf || notesOf.teamId !== team.id) return
+    const d = { ...notesOf.notes[who], [k]: v }
+    setNotesOf({ ...notesOf, notes: { ...notesOf.notes, [who]: d } })
+    const tid = team.id, shared = notesOf.shared
+    clearTimeout(timers.current[who])
+    timers.current[who] = window.setTimeout(() => {
+      saveNote(tid, who, d, shared).catch((e) => setMsg(`Não consegui guardar a nota: ${e instanceof Error ? e.message : e}`))
+    }, 700)
+  }
+  const setNote = (who: string, v: string) => setField(who, 'note', v)
+
+  // Mensagem-chave da equipa por omissão: vantagens de cada lado (ataque/defesa)
+  function teamKeySuggestion() {
+    if (!view?.own || !team || !data) return ''
+    const rows = duels(data.season, view.own.id, team.id).filter((g) => g.title !== 'Geral').flatMap((g) => g.rows)
+    const side = (e: string) => [...new Set(rows.filter((r) => r.edge === e).map((r) => duelText(r.label, lang)))].slice(0, 3)
+    return [side('us').length ? `${L.ourEdge}: ${side('us').join(', ')}` : '', side('them').length ? `${L.theirEdge}: ${side('them').join(', ')}` : '']
+      .filter(Boolean).join(' · ')
   }
 
-  function setNote(who: string, v: string) {
-    if (!team) return
-    setEdits((x) => ({ ...x, [noteKey(team.id, who)]: v }))
-    localStorage.setItem(noteKey(team.id, who), v)
+  async function exportPptx() {
+    if (!view || !team) return
+    setBusy(true)
+    setMsg('A gerar o PowerPoint…')
+    try {
+      const { buildScoutPptx } = await import('../lib/scoutPptx')
+      const own = view.own
+      const ownRow = own ? data?.season.find((r) => r.team_id === own.id) ?? null : null
+      const rec = (r: Row | null) => (r ? `${n(r.wins) ?? 0}–${(n(r.games) ?? 0) - (n(r.wins) ?? 0)}` : '')
+      const up = (x: string) => x.toLocaleUpperCase(L.locale)
+      const subtitle = [`LIGA BETCLIC ${String(view.season?.season ?? '')}`.trim(),
+        game ? `${rd}${game.round ?? '?'}` : '', game ? up(fmtDay.format(new Date(game.start_at))) : '',
+        game && game.home != null ? up(game.home ? L.home : L.away) : ''].filter(Boolean).join('  •  ')
+      const players = view.players.filter((p) => p.s.games >= 2 && p.s.min >= 8).slice(0, 10)
+      const blob = await buildScoutPptx({
+        lang,
+        us: { name: own?.name ?? 'SL Benfica', short: own?.short_name || 'SLB', row: ownRow, record: rec(ownRow) },
+        them: { name: team.name, short: team.short_name || team.name.slice(0, 3), row: view.season, record: rec(view.season), games: view.games.length },
+        subtitle, teamKey: field('team', 'key') || teamKeySuggestion(),
+        players: (players.length ? players : view.players.slice(0, 8)).map((p) => ({ number: p.number, name: p.name, s: p.s, plan: p.plan, data: notes[p.id] ?? {} })),
+      })
+      const r = await shareOrDownload(blob, `Scouting_${team.short_name || team.name}_${lang.toUpperCase()}.pptx`, `Scouting ${team.name}`,
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation')
+      setMsg(r)
+    } catch (e) {
+      setMsg(`Não consegui gerar o PowerPoint: ${e instanceof Error ? e.message : e}`)
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function share() {
@@ -205,9 +255,13 @@ export default function Scouting() {
         </div>
         <button className="primary" disabled={busy || !view} onClick={share}>{busy ? 'A gerar…' : 'Partilhar imagem'}</button>
         <button disabled={!view} onClick={copyText}>Copiar resumo</button>
+        <button disabled={busy || !view} onClick={exportPptx}>PowerPoint</button>
         <button className="ghost" onClick={() => window.print()}>PDF</button>
       </div>
       {msg && <p className="small muted no-print">{msg}</p>}
+      {notesOf && notesOf.teamId === teamId && !notesOf.shared && (
+        <p className="small muted no-print">As notas estão a ser guardadas só neste dispositivo — corre a migration 039 no Supabase para ficarem iguais no PC e no telemóvel.</p>
+      )}
       {!view || !team ? <p className="muted">A carregar…</p> : (
         <div className="report card" ref={ref} lang={lang}>
           <div className="rep-head">
@@ -255,6 +309,10 @@ export default function Scouting() {
           )}
           <p className="small muted">{L.rankNote}</p>
           <NoteBox value={note('team')} onChange={(v) => setNote('team', v)} placeholder={L.teamNotesPh} />
+          <details className="scout-ppt no-export no-print">
+            <summary>PowerPoint · mensagem-chave da equipa (faixa vermelha do "us vs them")</summary>
+            <SuggestField value={field('team', 'key')} suggestion={teamKeySuggestion()} onChange={(v) => setField('team', 'key', v)} single />
+          </details>
 
           {/* Jogos e jogadores: no ecrã e no PDF, mas fora da imagem partilhada */}
           <div className="no-export">
@@ -313,6 +371,7 @@ export default function Scouting() {
                   </ul>
                 )}
                 <NoteBox value={note(p.id)} onChange={(v) => setNote(p.id, v)} placeholder={L.playerNotesPh} />
+                <PptFields plan={p.plan} get={(k) => field(p.id, k)} set={(k, v) => setField(p.id, k, v)} />
                 <div className="scout-links small no-export no-print">
                   <a href={`https://www.google.com/search?q=${encodeURIComponent(`"${p.name}" site:eurobasket.com`)}`} target="_blank" rel="noreferrer">Eurobasket</a>
                   <a href={`https://www.google.com/search?q=${encodeURIComponent(`"${p.name}" site:basketball.realgm.com`)}`} target="_blank" rel="noreferrer">RealGM</a>
@@ -329,7 +388,42 @@ export default function Scouting() {
   )
 }
 
-// Notas: escreves no Cockpit (guardadas só neste dispositivo); na imagem/PDF aparece o texto, sem a caixa
+// Campos do slide do jogador no PowerPoint. Vazio = vai a sugestão automática (o texto cinzento); "Editar sugestão" copia-a para o campo.
+function PptFields({ plan, get, set }: { plan: Plan; get: (k: keyof NoteData) => string; set: (k: keyof NoteData, v: string) => void }) {
+  const filled = (['pos', 'height', 'nat', 'profile', 'defend', 'attack', 'key'] as const).filter((k) => get(k).trim()).length
+  return (
+    <details className="scout-ppt no-export no-print">
+      <summary>PowerPoint · perfil, como defender, como atacar{filled ? ` (${filled} campos teus)` : ''}</summary>
+      <div className="ppt-meta">
+        <input value={get('pos')} onChange={(e) => set('pos', e.target.value)} placeholder="Posição (ex: PG)" />
+        <input value={get('height')} onChange={(e) => set('height', e.target.value)} placeholder="Altura (ex: 1.91 m / 6'3&quot;)" />
+        <input value={get('nat')} onChange={(e) => set('nat', e.target.value)} placeholder="Nacionalidade" />
+      </div>
+      <label className="small">Player profile</label>
+      <SuggestField value={get('profile')} suggestion={plan.profile.join('\n')} onChange={(v) => set('profile', v)} />
+      <label className="small">How to defend</label>
+      <SuggestField value={get('defend')} suggestion={plan.defend.join('\n')} onChange={(v) => set('defend', v)} />
+      <label className="small">How to attack</label>
+      <SuggestField value={get('attack')} suggestion={plan.attack.join('\n')} onChange={(v) => set('attack', v)} />
+      <label className="small">Mensagem-chave (faixa vermelha)</label>
+      <SuggestField value={get('key')} suggestion={plan.key} onChange={(v) => set('key', v)} single />
+      <p className="small muted">Um ponto por linha. Campo vazio = vai a sugestão (texto cinzento). Estatística-chave no slide: {plan.keyStat.value} {plan.keyStat.label}.</p>
+    </details>
+  )
+}
+
+function SuggestField({ value, suggestion, onChange, single }: { value: string; suggestion: string; onChange: (v: string) => void; single?: boolean }) {
+  return (
+    <div className="suggest-field">
+      {single
+        ? <input value={value} placeholder={suggestion} onChange={(e) => onChange(e.target.value)} />
+        : <textarea rows={Math.max(2, suggestion.split('\n').length)} value={value} placeholder={suggestion} onChange={(e) => onChange(e.target.value)} />}
+      {!value.trim() && suggestion && <button type="button" className="ghost small-btn" onClick={() => onChange(suggestion)}>Editar sugestão</button>}
+    </div>
+  )
+}
+
+// Notas: escreves no Cockpit (guardadas na base de dados); na imagem/PDF aparece o texto, sem a caixa
 function NoteBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return (
     <>

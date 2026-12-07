@@ -125,3 +125,96 @@ export function playerTags(s: TagFacts, last3: TagFacts | null, lang: Lang): { t
   }
   return out
 }
+
+// ---------- PowerPoint: sugestões automáticas por jogador ----------
+// Usadas quando o campo correspondente está vazio no Cockpit (o que escreves tem sempre prioridade).
+export type Plan = { profile: string[]; defend: string[]; attack: string[]; key: string; keyStat: { value: string; label: string; sub?: string } }
+
+export function playerPlan(s: TagFacts & { trb: number }, lang: Lang): Plan {
+  const en = lang === 'en'
+  const t = (e: string, p: string) => (en ? e : p)
+  const d1 = (x: number) => x.toLocaleString(T(lang).locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  const pct = (m: number, a: number) => (a ? Math.round((100 * m) / a) : null)
+  const p3 = pct(s.fg3m, s.fg3a), p2 = pct(s.fg2m, s.fg2a), pft = pct(s.ftm, s.fta)
+  const shooter = p3 != null && ((s.fg3a_g >= 3 && p3 >= 35) || (s.fg3a >= 15 && p3 >= 38))
+  const badVolume3 = !shooter && s.fg3a_g >= 3 && p3 != null && p3 < 30
+  const no3 = s.min >= 15 && s.fg3a < 0.5 * s.games
+  const finisher = s.fg2a >= 15 && p2 != null && p2 >= 58
+  const weakInside = s.fg2a >= 15 && p2 != null && p2 < 42
+  const playmaker = s.ast >= 4
+  const lineDriver = s.fta_g >= 4 || s.fd >= 4
+  const badFt = s.fta >= 10 && pft != null && pft < 65
+  const turnovers = s.tov >= 2.5 || (s.ast >= 2 && s.tov > s.ast)
+  const orb = s.orb >= 2
+  const blocker = s.blk >= 1
+  const hands = s.stl >= 1.5
+  const usage = s.usg != null && s.usg >= 25 && s.min >= 15
+  const efficient = s.ts != null && s.pts >= 8 && s.ts >= 60
+  const inefficient = s.ts != null && s.fga_g >= 6 && s.ts < 48
+  const foulProne = s.pf >= 3.5
+
+  const profile: string[] = []
+  if (usage || s.pts >= 12) profile.push(t('Primary scorer', 'Primeira opção de pontos'))
+  if (playmaker) profile.push(t('Playmaker — P&R creator', 'Organizador — cria no P&R'))
+  if (shooter) profile.push(s.fg3a_g >= 5 ? t('High-volume 3-point shooter', 'Atirador de volume') : t('Catch & shoot threat', 'Ameaça em catch & shoot'))
+  else if (badVolume3) profile.push(t('Shoots 3s at low efficiency', 'Lança de 3 com pouca eficácia'))
+  else if (no3) profile.push(t('Non-shooter from 3', 'Não lança de 3'))
+  if (finisher) profile.push(t('Finishes well inside', 'Finaliza bem perto do cesto'))
+  if (lineDriver) profile.push(t('Attacks the rim — draws fouls', 'Ataca o cesto — provoca faltas'))
+  if (orb) profile.push(t('Crashes the offensive glass', 'Vai ao ressalto ofensivo'))
+  if (blocker) profile.push(t('Rim protector', 'Protege o cesto'))
+  if (hands) profile.push(t('Active hands on defence', 'Mãos ativas na defesa'))
+  if (!profile.length) profile.push(s.min >= 15 ? t('Role player', 'Jogador de rotação') : t('Bench depth — limited minutes', 'Banco — poucos minutos'))
+
+  const defend: string[] = []
+  if (shooter) defend.push(t('Find him early — no open 3s', 'Encontrá-lo cedo — sem triplos abertos'), t('Stay attached — no help off', 'Colados — não ajudar a partir dele'))
+  if (badVolume3) defend.push(t('Go under screens — live with his 3s', 'Passar por baixo — aceitar o triplo'))
+  if (no3) defend.push(t('Sag off — protect the paint', 'Dar espaço — proteger a área'))
+  if (playmaker) defend.push(t('Pressure the ball — make him a scorer, not a creator', 'Pressão na bola — que finalize, não que crie'))
+  if (finisher || (lineDriver && !weakInside)) defend.push(t('Wall up — no easy paint touches', 'Fechar a área — sem penetrações fáceis'))
+  if (weakInside) defend.push(t('Push him inside — let him finish in traffic', 'Empurrá-lo para dentro — finalizar com contacto'))
+  if (lineDriver) defend.push(t('Defend without fouling — show hands', 'Defender sem falta — mãos à vista'))
+  if (orb) defend.push(t('Find + hit — box out every shot', 'Encontrar + bloquear em todos os lançamentos'))
+  if (efficient || usage) defend.push(t('Deny touches — make others beat us', 'Negar a bola — que sejam outros a decidir'))
+  if (inefficient && !defend.length) defend.push(t('Contest without fouling — make him shoot', 'Contestar sem falta — deixá-lo lançar'))
+  if (!defend.length) defend.push(t('Controlled closeouts', 'Closeouts controlados'), t('Make him dribble', 'Obrigá-lo a driblar'))
+
+  const attack: string[] = []
+  if (turnovers) attack.push(t('Pressure the ball — he turns it over', 'Pressionar a bola — perde bolas'))
+  if (foulProne) attack.push(t('Attack him — get him into foul trouble', 'Atacá-lo — carregá-lo de faltas'))
+  if (badFt) attack.push(t(`Foul if needed — ${pft}% FT`, `Falta se necessário — ${pft}% LL`))
+  if (blocker) attack.push(t('Shot fakes — pull him out of the paint', 'Fintas — tirá-lo da área'))
+  if (hands) attack.push(t('Protect the ball — strong passes', 'Proteger a bola — passes firmes'))
+  if (shooter && !blocker && !hands) attack.push(t('Involve him in actions on defence', 'Envolvê-lo nas ações defensivas'))
+  if (!attack.length) attack.push(t('Video review required', 'Rever em vídeo'))
+
+  const key = [defend[0], attack[0] !== t('Video review required', 'Rever em vídeo') ? attack[0] : null].filter(Boolean).join(' — ')
+
+  let keyStat: Plan['keyStat'] = { value: d1(s.pts), label: t('PPG', 'PTS/JOGO') }
+  if (shooter && p3 != null) keyStat = { value: `${p3}%`, label: '3PT', sub: t(`${d1(s.fg3a_g)} ATT/G`, `${d1(s.fg3a_g)} TENT/J`) }
+  else if (playmaker) keyStat = { value: d1(s.ast), label: t('AST / GAME', 'AST / JOGO') }
+  else if (s.pts >= 10) keyStat = { value: d1(s.pts), label: t('PPG', 'PTS/JOGO') }
+  else if (blocker) keyStat = { value: d1(s.blk), label: t('BLK / GAME', 'DES / JOGO') }
+  else if (orb) keyStat = { value: d1(s.orb), label: t('OREB / GAME', 'RO / JOGO') }
+  else if (lineDriver) keyStat = { value: d1(s.fta_g), label: t('FTA / GAME', 'LL / JOGO') }
+  else if (s.trb >= 5) keyStat = { value: d1(s.trb), label: t('REB / GAME', 'RES / JOGO') }
+  return { profile: profile.slice(0, 4), defend: defend.slice(0, 4), attack: attack.slice(0, 3), key, keyStat }
+}
+
+// Textos fixos do PowerPoint
+export const PPT = {
+  en: {
+    cover: 'SCOUTING REPORT', usVsThem: 'US vs THEM | TEAM STATISTICAL COMPARISON', sample: (g: number) => `${g}-GAME SAMPLE`,
+    efficiency: 'EFFICIENCY', shooting: 'SHOOTING', possession: 'POSSESSION BATTLE', playerScouting: 'PLAYER SCOUTING',
+    stats: (g: number) => `LIGA BETCLIC STATS | ${g} GAMES`, madeAtt: 'MADE / ATT', keyStat: 'KEY STAT',
+    profile: 'PLAYER PROFILE', defend: 'HOW TO DEFEND', attack: 'HOW TO ATTACK', photo: 'PHOTO',
+    source: 'SOURCE: FPB BOX SCORES · KNOWLEDGE OS | PER-GAME AVERAGES | — = NOT AVAILABLE',
+  },
+  pt: {
+    cover: 'RELATÓRIO DE SCOUTING', usVsThem: 'NÓS vs ELES | COMPARAÇÃO ESTATÍSTICA', sample: (g: number) => `AMOSTRA DE ${g} JOGOS`,
+    efficiency: 'EFICIÊNCIA', shooting: 'LANÇAMENTO', possession: 'LUTA PELA POSSE', playerScouting: 'SCOUTING DE JOGADOR',
+    stats: (g: number) => `ESTATÍSTICA LIGA BETCLIC | ${g} JOGOS`, madeAtt: 'CONV / TENT', keyStat: 'ESTATÍSTICA-CHAVE',
+    profile: 'PERFIL', defend: 'COMO DEFENDER', attack: 'COMO ATACAR', photo: 'FOTO',
+    source: 'FONTE: FICHAS DA FPB · KNOWLEDGE OS | MÉDIAS POR JOGO | — = NÃO DISPONÍVEL',
+  },
+}
