@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { shareElementAsImage } from '../lib/exportImage'
+import UsVsThem from '../components/UsVsThem'
+import { duels } from '../lib/duels'
 import {
   RANKS, fmt, n, loadTeams, loadNextLeagueGames, loadScoutData, type Team, type NextGame, type Row,
 } from '../lib/stats'
@@ -123,8 +125,12 @@ export default function Scouting() {
       .sort((a, b) => b.s.min - a.s.min)
     const strengths = RANKS.filter((k) => k.m.better !== 'none' && (n(season?.[k.rk]) ?? 99) <= 3)
     const weaknesses = RANKS.filter((k) => k.m.better !== 'none' && (n(season?.[k.rk]) ?? 0) >= 10)
-    return { season, games, oppName, players, strengths, weaknesses, teamsCount: data.season.length }
-  }, [data, team])
+    // Jogos desta época entre as duas equipas
+    const own = teams.find((t) => t.is_own) ?? null
+    const h2h = own ? data.games.filter((g) => g.home_team_id === own.id || g.away_team_id === own.id).map((g) =>
+      `J${g.round ?? '?'} ${g.home.short_name || g.home.name} ${g.home_pts}–${g.away_pts} ${g.away.short_name || g.away.name}`) : []
+    return { season, games, oppName, players, strengths, weaknesses, teamsCount: data.season.length, own, h2h }
+  }, [data, team, teams])
 
   // Nota de equipa ("team") ou de um jogador: a desta visita ou a guardada no dispositivo
   const note = (who: string) => {
@@ -151,6 +157,20 @@ export default function Scouting() {
     }
   }
 
+  // Linhas "Benfica vs adversário" do resumo: vantagens de cada lado (sem o bloco Geral)
+  function usVsThemLines(): string[] {
+    if (!view?.own || !team || !data) return []
+    const rows = duels(data.season, view.own.id, team.id).flatMap((g) => g.rows.map((r) => ({ ...r, g: g.title })))
+    const side = (e: string) => rows.filter((r) => r.edge === e && r.g !== 'Geral')
+      .map((r) => `${r.label}${r.g.includes('nosso ataque') ? ' (ataque)' : r.g.includes('ataque deles') ? ' (defesa)' : ''}`)
+    return [
+      '', `*${view.own.name} vs ${team.name}*`,
+      ...(view.h2h.length ? [`Confronto direto: ${view.h2h.join(' · ')}`] : []),
+      ...(side('us').length ? [`◀ Vantagem nossa: ${side('us').join(', ')}`] : []),
+      ...(side('them').length ? [`▶ Vantagem deles: ${side('them').join(', ')}`] : []),
+    ]
+  }
+
   async function copyText() {
     if (!view || !team) return
     const s = view.season
@@ -159,6 +179,7 @@ export default function Scouting() {
       s ? `${n(s.wins)}V-${(n(s.games) ?? 0) - (n(s.wins) ?? 0)}D · ataque ${n(s.rk_ortg)}.º · defesa ${n(s.rk_drtg)}.º · ritmo ${n(s.rk_pace)}.º (de ${view.teamsCount})` : '',
       view.strengths.length ? `*Forças:* ${view.strengths.map((k) => `${k.label} (${n(s?.[k.rk])}.º)`).join(', ')}` : '',
       view.weaknesses.length ? `*Fraquezas:* ${view.weaknesses.map((k) => `${k.label} (${n(s?.[k.rk])}.º)`).join(', ')}` : '',
+      ...usVsThemLines(),
       note("team") ? `\n${note("team")}` : '',
       '',
       ...view.players.slice(0, 9).flatMap((p) => [
@@ -216,6 +237,13 @@ export default function Scouting() {
               <span className="small muted">últimos 5</span>
             </div>
           </div>
+
+          {view.own && data && (
+            <>
+              <h3 className="section-title">{view.own.name} vs {team.name}</h3>
+              <UsVsThem season={data.season} us={view.own} them={team} h2h={view.h2h} />
+            </>
+          )}
 
           <h3 className="section-title">Perfil da equipa · posição na liga</h3>
           {view.season && (

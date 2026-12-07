@@ -274,3 +274,20 @@ td.up, td.down { color: var(--text); }
 .exporting .scout-note-print { display: block; }
 .scout-links { display: flex; gap: 12px; }
 @media print { .scout-note-print { display: block; } }
+
+/* Scouting: Benfica vs adversário (azul = nós, laranja = eles; ◀ ▶ = vantagem) */
+.uvt { display: flex; flex-direction: column; gap: 6px; }
+.uvt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
+.uvt-team { display: inline-flex; align-items: center; gap: 6px; }
+.uvt-h2h { margin: 0; text-align: center; }
+.uvt-group h4 { margin: 8px 0 2px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); text-align: center; }
+.uvt-row { display: grid; grid-template-columns: 1fr minmax(120px, 1.3fr) 1fr; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 8px; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.uvt-v.us { text-align: right; } .uvt-v.them { text-align: left; }
+.uvt-label { text-align: center; display: flex; flex-direction: column; line-height: 1.2; }
+.uvt-hint { font-size: 0.72rem; color: var(--muted); }
+.uvt-mark { font-size: 0.8rem; margin: 0 4px; }
+.uvt-row.edge-us { background: color-mix(in srgb, var(--s1) 10%, transparent); }
+.uvt-row.edge-us .uvt-mark { color: var(--s1); }
+.uvt-row.edge-them { background: color-mix(in srgb, var(--s2) 10%, transparent); }
+.uvt-row.edge-them .uvt-mark { color: var(--s2); }
+@media (max-width: 520px) { .uvt-row { grid-template-columns: 1fr minmax(96px, 1.2fr) 1fr; font-size: 0.82rem; } .uvt-hint { display: none; } }
