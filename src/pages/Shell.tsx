@@ -6,8 +6,9 @@ import Items from './Items'
 import People from './People'
 import Agenda from './Agenda'
 import Journal from './Journal'
+import Stats from './Stats'
 
-type Tab = 'agenda' | 'inbox' | 'review' | 'items' | 'people' | 'journal'
+type Tab = 'agenda' | 'inbox' | 'review' | 'items' | 'people' | 'journal' | 'stats'
 
 export default function Shell({ email }: { email: string }) {
   const [tab, setTab] = useState<Tab>('inbox')
@@ -61,6 +62,9 @@ export default function Shell({ email }: { email: string }) {
         <button className={tab === 'journal' ? 'active' : ''} onClick={() => setTab('journal')}>
           Diário
         </button>
+        <button className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>
+          Estatística
+        </button>
       </nav>
 
       {tab === 'inbox' && <Inbox onCount={setInboxCount} />}
@@ -69,6 +73,7 @@ export default function Shell({ email }: { email: string }) {
       {tab === 'people' && <People />}
       {tab === 'agenda' && <Agenda onAlerts={setAlertCount} />}
       {tab === 'journal' && <Journal />}
+      {tab === 'stats' && <Stats />}
     </div>
   )
 }
