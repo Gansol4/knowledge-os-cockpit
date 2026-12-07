@@ -56,6 +56,7 @@ const STAT: Record<string, [string, string]> = {
   efg_pct: ['eFG%', 'eFG%'], tov_pct: ['Turnovers', 'Perdas'], orb_pct: ['Off. rebounding', 'Res. ofensivo'],
   drb_pct: ['Def. rebounding', 'Res. defensivo'], ft_rate: ['Free-throw rate', 'Idas à linha'], fg3_pct: ['3P%', '3 pts %'],
   ast_pct: ['Assist %', 'Assistências %'], opp_efg_pct: ['Opponent eFG%', 'eFG% adversário'], opp_tov_pct: ['Forced turnovers', 'Perdas forçadas'],
+  tov: ['Turnovers/game', 'Perdas/jogo'], ast: ['Assists/game', 'Assistências/jogo'], opp_tov: ['Forced TO/game', 'Perdas forçadas/jogo'],
 }
 export const statLabel = (key: string, lang: Lang, fallback: string) => STAT[key]?.[lang === 'en' ? 0 : 1] ?? fallback
 
@@ -66,7 +67,7 @@ const DUEL: Record<string, string> = {
   'Net rating': 'Net rating', 'Pontos marcados': 'Points scored', 'Pontos sofridos': 'Points allowed', 'Ritmo (posses)': 'Pace (possessions)',
   'Pontos por 100 posses': 'Points per 100 possessions', 'eFG%': 'eFG%', 'Perdas': 'Turnovers', 'Ressalto ofensivo': 'Offensive rebounding',
   '3 pts %': '3P%', 'Taxa de triplos': '3-point rate', 'Idas à linha (FT rate)': 'Free-throw rate', 'Lances livres %': 'FT%',
-  'Assistências %': 'Assist %', 'Roubos por jogo': 'Steals per game',
+  'Assistências por jogo': 'Assists per game', 'Perdas por jogo': 'Turnovers per game', 'Roubos por jogo': 'Steals per game',
   'pontos marcados − sofridos por 100 posses': 'points scored − allowed per 100 possessions',
   'o nosso ORtg vs o DRtg deles': 'our ORtg vs their DRtg', 'o nosso lançamento vs o que eles permitem': 'our shooting vs what they allow',
   'as nossas perdas vs as perdas que eles forçam': 'our turnovers vs turnovers they force', 'o nosso RO% vs o RD% deles': 'our ORB% vs their DRB%',

@@ -171,21 +171,33 @@ export async function loadTeams(): Promise<Team[]> {
 }
 
 export async function loadScoutData(teamId: string) {
-  const [g, t, p, s, pl] = await Promise.all([
+  const [g, t, p, s, pl, all] = await Promise.all([
     supabase.from('stat_games').select('id, round, game_date, home_team_id, away_team_id, home_pts, away_pts, home:home_team_id(name, short_name), away:away_team_id(name, short_name)')
       .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`).order('game_date'),
     supabase.from('stat_team_game_adv').select('*').eq('team_id', teamId),
     supabase.from('stat_player_game_adv').select('*').eq('team_id', teamId),
     supabase.from('stat_team_season').select('*'),
     supabase.from('stat_players').select('id, name, team_id').eq('team_id', teamId),
+    supabase.from('stat_team_game_adv').select('opponent_id, season, competition, tov'),
   ])
-  const err = g.error ?? t.error ?? p.error ?? s.error ?? pl.error
+  const err = g.error ?? t.error ?? p.error ?? s.error ?? pl.error ?? all.error
   if (err) throw err
+  // Perdas forçadas por jogo (= perdas dos adversários de cada equipa), que a view da época não tem
+  const forced = new Map<string, { sum: number; games: number }>()
+  for (const r of (all.data ?? []) as Row[]) {
+    const k = `${r.opponent_id}|${r.season}|${r.competition}`
+    const x = forced.get(k) ?? { sum: 0, games: 0 }
+    forced.set(k, { sum: x.sum + (n(r.tov) ?? 0), games: x.games + 1 })
+  }
+  const season = ((s.data ?? []) as Row[]).map((r) => {
+    const x = forced.get(`${r.team_id}|${r.season}|${r.competition}`)
+    return { ...r, opp_tov: x?.games ? x.sum / x.games : null } as Row
+  })
   return {
     games: (g.data ?? []) as unknown as (Row & { home: { name: string; short_name: string | null }; away: { name: string; short_name: string | null } })[],
     teamRows: (t.data ?? []) as Row[],
     playerRows: (p.data ?? []) as Row[],
-    season: (s.data ?? []) as Row[],
+    season,
     current: new Set(((pl.data ?? []) as { id: string }[]).map((x) => x.id)), // jogadores cuja equipa atual é esta
   }
 }

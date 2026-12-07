@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { shareElementAsImage } from '../lib/exportImage'
 import UsVsThem from '../components/UsVsThem'
-import { duels } from '../lib/duels'
+import { duels, rankOf } from '../lib/duels'
 import {
   RANKS, n, loadTeams, loadNextLeagueGames, loadScoutData, type Team, type NextGame, type Row,
 } from '../lib/stats'
@@ -10,6 +10,8 @@ import { T, statLabel, duelText, playerTags, type Lang } from '../lib/scoutText'
 type Scout = Awaited<ReturnType<typeof loadScoutData>>
 const pct = (m: number, a: number) => (a ? Math.round((100 * m) / a) : null)
 const LANG_KEY = 'scout:lang'
+// No perfil, assistências e perdas aparecem por jogo (como os roubos); a posição na liga é calculada sobre esse valor
+const PER_GAME: Record<string, string> = { tov_pct: 'tov', ast_pct: 'ast', opp_tov_pct: 'opp_tov' }
 
 // Médias de um conjunto de jogos (percentagens pelos totais)
 function summary(rows: Row[]) {
@@ -98,13 +100,18 @@ export default function Scouting() {
         return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: playerTags(s, last3, lang) }
       })
       .sort((a, b) => b.s.min - a.s.min)
-    const strengths = RANKS.filter((k) => k.m.better !== 'none' && (n(season?.[k.rk]) ?? 99) <= 3)
-    const weaknesses = RANKS.filter((k) => k.m.better !== 'none' && (n(season?.[k.rk]) ?? 0) >= 10)
+    const profile = RANKS.map((k) => {
+      const key = PER_GAME[k.key]
+      if (!key) return { ...k, rank: n(season?.[k.rk]) }
+      return { ...k, key, m: { ...k.m, key, unit: undefined }, rank: rankOf(data.season, team.id, { key, better: k.m.better }) }
+    })
+    const strengths = profile.filter((k) => k.m.better !== 'none' && (k.rank ?? 99) <= 3)
+    const weaknesses = profile.filter((k) => k.m.better !== 'none' && (k.rank ?? 0) >= 10)
     // Jogos desta época entre as duas equipas
     const own = teams.find((t) => t.is_own) ?? null
     const h2h = own ? data.games.filter((g) => g.home_team_id === own.id || g.away_team_id === own.id).map((g) =>
       `${lang === 'en' ? 'R' : 'J'}${g.round ?? '?'} ${g.home.short_name || g.home.name} ${g.home_pts}–${g.away_pts} ${g.away.short_name || g.away.name}`) : []
-    return { season, games, oppName, players, strengths, weaknesses, teamsCount: data.season.length, own, h2h }
+    return { season, games, oppName, players, profile, strengths, weaknesses, teamsCount: data.season.length, own, h2h }
   }, [data, team, teams, lang])
 
   // Nota de equipa ("team") ou de um jogador: a desta visita ou a guardada no dispositivo
@@ -157,8 +164,8 @@ export default function Scouting() {
     const lines = [
       `🔎 *Scouting ${team.name}*${game ? ` · ${rd}${game.round ?? '?'} ${fmtDay.format(new Date(game.start_at))}` : ''}`,
       s ? `${wl(s)} · ${L.attack} ${rk('rk_ortg')} · ${L.defence} ${rk('rk_drtg')} · ${L.pace} ${rk('rk_pace')} (${L.of} ${view.teamsCount})` : '',
-      view.strengths.length ? `*${L.strengths}:* ${view.strengths.map((k) => `${statLabel(k.key, lang, k.label)} (${rk(k.rk)})`).join(', ')}` : '',
-      view.weaknesses.length ? `*${L.weaknesses}:* ${view.weaknesses.map((k) => `${statLabel(k.key, lang, k.label)} (${rk(k.rk)})`).join(', ')}` : '',
+      view.strengths.length ? `*${L.strengths}:* ${view.strengths.map((k) => `${statLabel(k.key, lang, k.label)} (${L.ord(k.rank ?? 0)})`).join(', ')}` : '',
+      view.weaknesses.length ? `*${L.weaknesses}:* ${view.weaknesses.map((k) => `${statLabel(k.key, lang, k.label)} (${L.ord(k.rank ?? 0)})`).join(', ')}` : '',
       ...usVsThemLines(),
       note('team') ? `\n${note('team')}` : '',
       '',
@@ -232,8 +239,8 @@ export default function Scouting() {
           <h3 className="section-title">{L.profile}</h3>
           {view.season && (
             <div className="rep-ranks">
-              {RANKS.map((k) => {
-                const rk = n(view.season![k.rk])
+              {view.profile.map((k) => {
+                const rk = k.rank
                 const cls = k.m.better === 'none' ? '' : rk != null && rk <= 3 ? ' rk-top' : rk != null && rk >= 10 ? ' rk-low' : ''
                 const v = n(view.season![k.key])
                 return (
@@ -249,6 +256,8 @@ export default function Scouting() {
           <p className="small muted">{L.rankNote}</p>
           <NoteBox value={note('team')} onChange={(v) => setNote('team', v)} placeholder={L.teamNotesPh} />
 
+          {/* Jogos e jogadores: no ecrã e no PDF, mas fora da imagem partilhada */}
+          <div className="no-export">
           <h3 className="section-title">{L.games}</h3>
           <div className="table-wrap">
             <table className="data rep-players">
@@ -312,6 +321,7 @@ export default function Scouting() {
             ))}
           </div>
           <p className="small muted">{L.footer}</p>
+          </div>
           <p className="small muted rep-foot">{L.source}</p>
         </div>
       )}

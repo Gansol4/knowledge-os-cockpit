@@ -274,6 +274,7 @@ td.up, td.down { color: var(--text); }
 .scout-note { width: 100%; font-size: 0.85rem; }
 .scout-note-print { display: none; margin: 0; font-size: 0.85rem; white-space: pre-wrap; }
 .exporting .scout-note-print { display: block; }
+.exporting .no-export { display: none !important; }
 .scout-links { display: flex; gap: 12px; }
 @media print { .scout-note-print { display: block; } }
 
