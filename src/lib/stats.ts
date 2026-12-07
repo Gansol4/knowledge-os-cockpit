@@ -116,3 +116,76 @@ export async function loadReportData(teamId: string) {
     nick,
   }
 }
+
+// Posição na liga (época): coluna rk_* da view stat_team_season
+export const RANKS: { rk: string; key: string; label: string; m: Metric }[] = [
+  { rk: 'rk_netrtg', key: 'netrtg', label: 'Net rating', m: { key: 'netrtg', label: '', better: 'high' } },
+  { rk: 'rk_ortg', key: 'ortg', label: 'Ataque', m: { key: 'ortg', label: '', better: 'high' } },
+  { rk: 'rk_drtg', key: 'drtg', label: 'Defesa', m: { key: 'drtg', label: '', better: 'low' } },
+  { rk: 'rk_pace', key: 'pace', label: 'Ritmo', m: { key: 'pace', label: '', better: 'none' } },
+  { rk: 'rk_efg', key: 'efg_pct', label: 'eFG%', m: { key: 'efg_pct', label: '', better: 'high', unit: '%' } },
+  { rk: 'rk_tov', key: 'tov_pct', label: 'Perdas', m: { key: 'tov_pct', label: '', better: 'low', unit: '%' } },
+  { rk: 'rk_orb', key: 'orb_pct', label: 'Res. ofensivo', m: { key: 'orb_pct', label: '', better: 'high', unit: '%' } },
+  { rk: 'rk_drb', key: 'drb_pct', label: 'Res. defensivo', m: { key: 'drb_pct', label: '', better: 'high', unit: '%' } },
+  { rk: 'rk_ftr', key: 'ft_rate', label: 'Idas à linha', m: { key: 'ft_rate', label: '', better: 'high', unit: '%' } },
+  { rk: 'rk_fg3', key: 'fg3_pct', label: '3 pts %', m: { key: 'fg3_pct', label: '', better: 'high', unit: '%' } },
+  { rk: 'rk_ast', key: 'ast_pct', label: 'Assistências %', m: { key: 'ast_pct', label: '', better: 'high', unit: '%' } },
+  { rk: 'rk_opp_efg', key: 'opp_efg_pct', label: 'eFG% adversário', m: { key: 'opp_efg_pct', label: '', better: 'low', unit: '%' } },
+  { rk: 'rk_opp_tov', key: 'opp_tov_pct', label: 'Perdas forçadas', m: { key: 'opp_tov_pct', label: '', better: 'high', unit: '%' } },
+]
+
+// ---------- Scouting do adversário ----------
+export type Team = { id: string; name: string; short_name: string | null; is_own: boolean }
+export type NextGame = { teamId: string; title: string; start_at: string; home: boolean | null; round: number | null }
+
+const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ')
+
+// Que equipa da liga é o adversário de um evento da agenda (ex: "J10: x VITORIA (C)", "J12: x SCP (F)")
+export function teamFromTitle(title: string, teams: Team[]): Team | null {
+  const after = plain(title.split(/\bx\b/i).slice(1).join(' ') || title)
+  const words = after.split(/\s+/).filter((w) => w.length >= 3 && !['casa', 'fora'].includes(w))
+  return teams.find((t) => !t.is_own && words.some((w) =>
+    (t.short_name && plain(t.short_name).trim() === w) ||
+    plain(t.name).split(/\s+/).some((tw) => tw.length >= 4 && (tw.startsWith(w) || w.startsWith(tw))),
+  )) ?? null
+}
+
+// Próximos jogos da liga na agenda (títulos "J<n>: …"), com o adversário reconhecido
+export async function loadNextLeagueGames(teams: Team[]): Promise<NextGame[]> {
+  const { data, error } = await supabase.from('events').select('title, start_at, status')
+    .eq('event_type', 'Game').neq('status', 'Cancelled').gte('start_at', new Date(Date.now() - 6 * 3_600_000).toISOString())
+    .order('start_at').limit(20)
+  if (error) throw error
+  return (data ?? []).filter((e) => /^\s*J\s*\d+/i.test(e.title)).flatMap((e) => {
+    const t = teamFromTitle(e.title, teams)
+    if (!t) return []
+    const side = e.title.match(/\((C|F)\)\s*$/i)?.[1]?.toUpperCase()
+    return [{ teamId: t.id, title: e.title, start_at: e.start_at, home: side ? side === 'C' : null, round: Number(e.title.match(/J\s*(\d+)/i)?.[1]) || null }]
+  })
+}
+
+export async function loadTeams(): Promise<Team[]> {
+  const { data, error } = await supabase.from('stat_teams').select('id, name, short_name, is_own').order('name')
+  if (error) throw error
+  return (data ?? []) as Team[]
+}
+
+export async function loadScoutData(teamId: string) {
+  const [g, t, p, s, pl] = await Promise.all([
+    supabase.from('stat_games').select('id, round, game_date, home_team_id, away_team_id, home_pts, away_pts, home:home_team_id(name, short_name), away:away_team_id(name, short_name)')
+      .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`).order('game_date'),
+    supabase.from('stat_team_game_adv').select('*').eq('team_id', teamId),
+    supabase.from('stat_player_game_adv').select('*').eq('team_id', teamId),
+    supabase.from('stat_team_season').select('*'),
+    supabase.from('stat_players').select('id, name, team_id').eq('team_id', teamId),
+  ])
+  const err = g.error ?? t.error ?? p.error ?? s.error ?? pl.error
+  if (err) throw err
+  return {
+    games: (g.data ?? []) as unknown as (Row & { home: { name: string; short_name: string | null }; away: { name: string; short_name: string | null } })[],
+    teamRows: (t.data ?? []) as Row[],
+    playerRows: (p.data ?? []) as Row[],
+    season: (s.data ?? []) as Row[],
+    current: new Set(((pl.data ?? []) as { id: string }[]).map((x) => x.id)), // jogadores cuja equipa atual é esta
+  }
+}

@@ -247,3 +247,30 @@ td.up, td.down { color: var(--text); }
   .rep-score { font-size: 0.95rem; gap: 8px; }
   .rep-score b { font-size: 1.6rem; }
 }
+
+/* Estatística: alternar Pós-jogo / Scouting */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
+.seg button { border: none; border-radius: 0; background: var(--card); color: var(--muted); padding: 8px 16px; }
+.seg button.active { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+
+/* Scouting */
+.scout-name { font-size: 1.5rem !important; }
+.form-chips { display: flex; justify-content: center; align-items: center; gap: 4px; }
+.form-chips .chip { padding: 2px 8px; font-weight: 700; font-size: 0.8rem; }
+.chip.win { border-color: var(--s1); color: var(--s1); }
+.chip.loss { border-color: var(--s2); color: var(--s2); }
+.rep-rank.rk-low { border-color: var(--s2); }
+.scout-players { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.scout-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; break-inside: avoid; }
+.scout-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.scout-stats { display: flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.scout-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 0.85rem; }
+.scout-tags li { padding-left: 8px; border-left: 3px solid var(--line); }
+.scout-tags .tag-threat { border-left-color: var(--s2); }
+.scout-tags .tag-weak { border-left-color: var(--s1); }
+.scout-tags .tag-info { border-left-color: var(--muted); }
+.scout-note { width: 100%; font-size: 0.85rem; }
+.scout-note-print { display: none; margin: 0; font-size: 0.85rem; white-space: pre-wrap; }
+.exporting .scout-note-print { display: block; }
+.scout-links { display: flex; gap: 12px; }
+@media print { .scout-note-print { display: block; } }

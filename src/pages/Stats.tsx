@@ -1,36 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { toPng } from 'html-to-image'
+import { shareElementAsImage } from '../lib/exportImage'
+import Scouting from './Scouting'
 import {
   TEAM_METRICS, PLAYER_METRICS, Z_LIMIT, deviation, goodZ, isFlag, fmt, n, loadOwnTeam, loadReportData,
-  type Dev, type Metric, type Row, type GameInfo,
+  RANKS, type Dev, type Metric, type Row, type GameInfo,
 } from '../lib/stats'
 
 type Data = Awaited<ReturnType<typeof loadReportData>>
 const fmtDate = new Intl.DateTimeFormat('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
 const dateLabel = (d: string | null) => (d ? fmtDate.format(new Date(d + 'T12:00:00')) : '')
 
-// Posição na liga (época): coluna rk_* da view stat_team_season
-const RANKS: { rk: string; key: string; label: string; m: Metric }[] = [
-  { rk: 'rk_netrtg', key: 'netrtg', label: 'Net rating', m: { key: 'netrtg', label: '', better: 'high' } },
-  { rk: 'rk_ortg', key: 'ortg', label: 'Ataque', m: { key: 'ortg', label: '', better: 'high' } },
-  { rk: 'rk_drtg', key: 'drtg', label: 'Defesa', m: { key: 'drtg', label: '', better: 'low' } },
-  { rk: 'rk_pace', key: 'pace', label: 'Ritmo', m: { key: 'pace', label: '', better: 'none' } },
-  { rk: 'rk_efg', key: 'efg_pct', label: 'eFG%', m: { key: 'efg_pct', label: '', better: 'high', unit: '%' } },
-  { rk: 'rk_tov', key: 'tov_pct', label: 'Perdas', m: { key: 'tov_pct', label: '', better: 'low', unit: '%' } },
-  { rk: 'rk_orb', key: 'orb_pct', label: 'Res. ofensivo', m: { key: 'orb_pct', label: '', better: 'high', unit: '%' } },
-  { rk: 'rk_drb', key: 'drb_pct', label: 'Res. defensivo', m: { key: 'drb_pct', label: '', better: 'high', unit: '%' } },
-  { rk: 'rk_ftr', key: 'ft_rate', label: 'Idas à linha', m: { key: 'ft_rate', label: '', better: 'high', unit: '%' } },
-  { rk: 'rk_fg3', key: 'fg3_pct', label: '3 pts %', m: { key: 'fg3_pct', label: '', better: 'high', unit: '%' } },
-  { rk: 'rk_ast', key: 'ast_pct', label: 'Assistências %', m: { key: 'ast_pct', label: '', better: 'high', unit: '%' } },
-  { rk: 'rk_opp_efg', key: 'opp_efg_pct', label: 'eFG% adversário', m: { key: 'opp_efg_pct', label: '', better: 'low', unit: '%' } },
-  { rk: 'rk_opp_tov', key: 'opp_tov_pct', label: 'Perdas forçadas', m: { key: 'opp_tov_pct', label: '', better: 'high', unit: '%' } },
-]
-
 type TeamDev = { m: Metric; d: Dev; gz: number | null }
 type PlayerLine = { id: string; name: string; starter: boolean; number: string; row: Row; devs: Record<string, Dev> }
 
-// Relatório pós-jogo: o que fugiu à média (coletivo e individual), posição na liga, exportar para WhatsApp
+// Estatística: relatório pós-jogo do Benfica ou scouting do adversário
 export default function Stats() {
+  const [mode, setMode] = useState<'post' | 'scout'>('post')
+  return (
+    <>
+      <div className="seg no-print" role="tablist">
+        <button className={mode === 'post' ? 'active' : ''} onClick={() => setMode('post')}>Pós-jogo</button>
+        <button className={mode === 'scout' ? 'active' : ''} onClick={() => setMode('scout')}>Scouting</button>
+      </div>
+      {mode === 'post' ? <PostGame /> : <Scouting />}
+    </>
+  )
+}
+
+// Relatório pós-jogo: o que fugiu à média (coletivo e individual), posição na liga, exportar para WhatsApp
+function PostGame() {
   const [own, setOwn] = useState<{ id: string; name: string } | null>(null)
   const [data, setData] = useState<Data | null>(null)
   const [gameId, setGameId] = useState<string>('')
@@ -61,22 +59,9 @@ export default function Stats() {
     setBusy(true)
     setMsg(null)
     try {
-      const bg = getComputedStyle(document.documentElement).getPropertyValue('--card').trim() || '#ffffff'
-      const url = await toPng(reportRef.current, { pixelRatio: 2, backgroundColor: bg, cacheBust: true })
-      const name = `relatorio-J${report.game.round ?? ''}-${report.opp.short_name || report.opp.name}.png`.replace(/\s+/g, '-')
-      const blob = await (await fetch(url)).blob()
-      const file = new File([blob], name, { type: 'image/png' })
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: report.title })
-      } else {
-        const a = document.createElement('a')
-        a.href = url
-        a.download = name
-        a.click()
-        setMsg('Imagem descarregada — anexa-a no WhatsApp.')
-      }
+      setMsg(await shareElementAsImage(reportRef.current, `relatorio-J${report.game.round ?? ''}-${report.opp.short_name || report.opp.name}.png`, report.title))
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) setMsg(`Não consegui gerar a imagem: ${e instanceof Error ? e.message : e}`)
+      setMsg(`Não consegui gerar a imagem: ${e instanceof Error ? e.message : e}`)
     } finally {
       setBusy(false)
     }
