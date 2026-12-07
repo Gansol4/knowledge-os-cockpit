@@ -172,6 +172,28 @@ export async function loadTeams(): Promise<Team[]> {
 
 export const SEASON_EXTRA_COLS = 'team_id, opponent_id, season, competition, tov, blk, fg2m, fg2a, fg3a'
 
+// Fotografia do jogador para o PowerPoint: a cópia no Storage (migration 041), em data URL com o tamanho original.
+// (A FPB não deixa o browser descarregar a imagem diretamente.) null se não houver ou falhar.
+export async function loadPlayerPhoto(path: string | null): Promise<{ data: string; w: number; h: number } | null> {
+  if (!path) return null
+  try {
+    const { data: blob, error } = await supabase.storage.from('player-photos').download(path)
+    if (error || !blob) return null
+    const bmp = await createImageBitmap(blob)
+    const size = { w: bmp.width, h: bmp.height }
+    bmp.close()
+    const data = await new Promise<string>((ok, fail) => {
+      const r = new FileReader()
+      r.onload = () => ok(String(r.result))
+      r.onerror = () => fail(r.error)
+      r.readAsDataURL(blob)
+    })
+    return { data, ...size }
+  } catch {
+    return null
+  }
+}
+
 export async function loadScoutData(teamId: string) {
   const [g, t, p, s, pl, all] = await Promise.all([
     supabase.from('stat_games').select('id, round, game_date, home_team_id, away_team_id, home_pts, away_pts, home:home_team_id(name, short_name), away:away_team_id(name, short_name)')
@@ -179,8 +201,9 @@ export async function loadScoutData(teamId: string) {
     supabase.from('stat_team_game_adv').select('*').eq('team_id', teamId),
     supabase.from('stat_player_game_adv').select('*').eq('team_id', teamId),
     supabase.from('stat_team_season').select('*'),
-    // altura e nacionalidade (migration 040); sem a 040, só id e nome
-    supabase.from('stat_players').select('id, name, team_id, height_cm, nationality').eq('team_id', teamId)
+    // altura e nacionalidade (migration 040) e fotografia (041); sem elas, só id e nome
+    supabase.from('stat_players').select('id, name, team_id, height_cm, nationality, photo_url, photo_path').eq('team_id', teamId)
+      .then((r) => (r.error ? supabase.from('stat_players').select('id, name, team_id, height_cm, nationality').eq('team_id', teamId) : r))
       .then((r) => (r.error ? supabase.from('stat_players').select('id, name, team_id').eq('team_id', teamId) : r)),
     supabase.from('stat_team_game_adv').select(SEASON_EXTRA_COLS),
   ])
@@ -218,7 +241,7 @@ export async function loadScoutData(teamId: string) {
     playerRows: (p.data ?? []) as Row[],
     season,
     current: new Set(((pl.data ?? []) as { id: string }[]).map((x) => x.id)), // jogadores cuja equipa atual é esta
-    bio: new Map(((pl.data ?? []) as { id: string; height_cm?: number | null; nationality?: string | null }[])
-      .map((x) => [x.id, { height_cm: x.height_cm ?? null, nationality: x.nationality ?? null }])),
+    bio: new Map(((pl.data ?? []) as { id: string; height_cm?: number | null; nationality?: string | null; photo_url?: string | null; photo_path?: string | null }[])
+      .map((x) => [x.id, { height_cm: x.height_cm ?? null, nationality: x.nationality ?? null, photo_url: x.photo_url ?? null, photo_path: x.photo_path ?? null }])),
   }
 }

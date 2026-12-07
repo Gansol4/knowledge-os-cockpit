@@ -10,6 +10,7 @@ const FONT = 'Arial'
 
 export type PptPlayer = {
   number: string; name: string; plan: Plan; data: NoteData
+  photo?: { data: string; w: number; h: number } | null // fotografia da FPB (data URL)
   s: { games: number; min: number; pts: number; ast: number; orb: number; trb: number; tov: number; stl: number; blk: number
        fg2m: number; fg2a: number; fg3m: number; fg3a: number; ftm: number; fta: number }
 }
@@ -110,7 +111,13 @@ export async function buildScoutPptx(inp: PptInput): Promise<Blob> {
 
     // Coluna da esquerda: espaço para a foto + estatística-chave
     box(s, 0.57, 2.0, 3.3, 4.96, LIGHT)
-    txt(s, P.photo, { x: 0.57, y: 2.2, w: 3.3, h: 2.8, fontSize: 12, bold: true, color: 'B8BFC9', align: 'center' })
+    if (p.photo) {
+      // cabe em 3,1 × 2,95 pol., centrada e encostada à base do espaço da foto
+      const k = Math.min(3.1 / p.photo.w, 2.95 / p.photo.h), w = p.photo.w * k, h = p.photo.h * k
+      s.addImage({ data: p.photo.data.replace(/^data:/, ''), x: 0.57 + (3.3 - w) / 2, y: 5.05 - h, w, h, altText: p.name })
+    } else {
+      txt(s, P.photo, { x: 0.57, y: 2.2, w: 3.3, h: 2.8, fontSize: 12, bold: true, color: 'B8BFC9', align: 'center' })
+    }
     txt(s, pl.keyStat.value, { x: 0.57, y: 5.1, w: 3.3, h: 0.75, fontSize: 46, bold: true, color: RED, align: 'center' })
     txt(s, pl.keyStat.sub ? `${pl.keyStat.label}  ·  ${pl.keyStat.sub}` : pl.keyStat.label, { x: 0.57, y: 5.95, w: 3.3, h: 0.35, fontSize: 16, bold: true, color: NAVY, align: 'center' })
     txt(s, P.keyStat, { x: 0.57, y: 6.35, w: 3.3, h: 0.3, fontSize: 11, bold: true, color: GREY, align: 'center' })

@@ -3,7 +3,7 @@ import { shareElementAsImage, shareOrDownload } from '../lib/exportImage'
 import UsVsThem from '../components/UsVsThem'
 import { duels, rankOf } from '../lib/duels'
 import {
-  RANKS, n, loadTeams, loadNextLeagueGames, loadScoutData, type Team, type NextGame, type Row,
+  RANKS, n, loadTeams, loadNextLeagueGames, loadScoutData, loadPlayerPhoto, type Team, type NextGame, type Row,
 } from '../lib/stats'
 import { T, statLabel, duelText, playerTags, playerPlan, fmtHeight, natLabel, estPosition, type Lang, type Plan } from '../lib/scoutText'
 import { loadNotes, saveFields, addLines, type NoteData, type Notes, type TextField } from '../lib/scoutNotes'
@@ -123,7 +123,8 @@ export default function Scouting() {
         const bio = data.bio.get(id)
         // Altura e nacionalidade da FPB e posição estimada: usadas quando o campo está vazio
         const auto = { pos: estPosition(s, bio?.height_cm), height: fmtHeight(bio?.height_cm), nat: natLabel(bio?.nationality, lang) }
-        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: playerTags(s, last3, lang), plan: playerPlan(s, lang), auto }
+        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: playerTags(s, last3, lang), plan: playerPlan(s, lang), auto,
+          photoUrl: bio?.photo_url ?? null, photoPath: bio?.photo_path ?? null }
       })
       .sort((a, b) => b.s.min - a.s.min)
     const profile = RANKS.map((k) => {
@@ -205,13 +206,13 @@ export default function Scouting() {
         us: { name: own?.name ?? 'SL Benfica', short: own?.short_name || 'SLB', row: ownRow, record: rec(ownRow) },
         them: { name: team.name, short: team.short_name || team.name.slice(0, 3), row: view.season, record: rec(view.season), games: view.games.length },
         subtitle, teamKey: field('team', 'key') || notes.team?.sugg?.key || teamKeySuggestion(),
-        players: (players.length ? players : view.players.slice(0, 8)).map((p) => {
+        players: await Promise.all((players.length ? players : view.players.slice(0, 8)).map(async (p) => {
           // O que escreveste > sugestões do WhatsApp por aceitar > sugestões automáticas; altura/nacionalidade da FPB
           const d = notes[p.id] ?? {}, sg = d.sugg
           const plan = { ...p.plan, profile: sg?.profile.length ? sg.profile : p.plan.profile, defend: sg?.defend.length ? sg.defend : p.plan.defend, attack: sg?.attack.length ? sg.attack : p.plan.attack }
           const merged = { ...d, pos: d.pos || p.auto.pos, height: d.height || p.auto.height, nat: d.nat || p.auto.nat, key: d.key || sg?.key || '' }
-          return { number: p.number, name: p.name, s: p.s, plan, data: merged }
-        }),
+          return { number: p.number, name: p.name, s: p.s, plan, data: merged, photo: await loadPlayerPhoto(p.photoPath) }
+        })),
       })
       const r = await shareOrDownload(blob, `Scouting_${team.short_name || team.name}_${lang.toUpperCase()}.pptx`, `Scouting ${team.name}`,
         'application/vnd.openxmlformats-officedocument.presentationml.presentation')
@@ -391,7 +392,10 @@ export default function Scouting() {
             {view.players.map((p) => (
               <div key={p.id} className="scout-card">
                 <div className="scout-head">
-                  <b>{p.number && <span className="muted">#{p.number} </span>}{p.name}</b>
+                  <b className="scout-name">
+                    {p.photoUrl && <img className="scout-photo" src={p.photoUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+                    <span>{p.number && <span className="muted">#{p.number} </span>}{p.name}</span>
+                  </b>
                   <span className="small muted">{L.card(p.s.games, p.s.starts, Math.round(p.s.min))}</span>
                 </div>
                 <div className="scout-stats">
