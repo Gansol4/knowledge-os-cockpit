@@ -311,3 +311,7 @@ td.up, td.down { color: var(--text); }
 .scout-sugg { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
 .scout-sugg ul, .scout-wa ul { margin: 4px 0; padding-left: 18px; }
 .scout-wa { margin-top: 6px; }
+
+/* Monitorização (Revisão / Itens) */
+.monitor-synth { white-space: pre-wrap; font-size: 14px; line-height: 1.45; }
+.monitor-start select { max-width: 100%; }

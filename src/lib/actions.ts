@@ -250,3 +250,23 @@ export async function startTracking(itemId: string) {
 export function stopTracking(itemId: string, nextSunday: string) {
   return run(supabase.from('items').update({ review_rule: 'manual', next_review_at: nextSunday, updated_at: now() }).eq('id', itemId))
 }
+
+// ---------- Monitorização (migration 042) ----------
+// Reflexão qualitativa sobre um item durante um período: de `every` em `every` dias, durante `days` dias.
+// A primeira reflexão é no próximo fecho do dia; no fim, o fecho do dia escreve a síntese e decides.
+
+export function startMonitor(itemId: string, days: number, every: number, question: string) {
+  return run(supabase.rpc('monitor_start', { p_item_id: itemId, p_days: days, p_every: every, p_question: question.trim() || null }))
+}
+
+// Reflexão (texto) ou "hoje não" (null): marca a próxima data; no último dia passa à síntese
+export function monitorStep(itemId: string, note: string | null) {
+  return run(supabase.rpc('monitor_step', { p_item_id: itemId, p_note: note?.trim() || null, p_source: 'Cockpit' }))
+}
+
+export type MonitorDecision = 'complete' | 'extend' | 'stop' | 'action'
+
+// concluir · prolongar (dias) · parar (volta à revisão normal) · ação (tarefa nova; o item fica concluído)
+export function monitorFinish(itemId: string, decision: MonitorDecision, days?: number, title?: string) {
+  return run(supabase.rpc('monitor_finish', { p_item_id: itemId, p_decision: decision, p_days: days ?? null, p_title: title?.trim() || null }))
+}

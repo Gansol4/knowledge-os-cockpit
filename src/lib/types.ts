@@ -36,6 +36,7 @@ export type InboxItem = {
   item_scopes: Scope[]
   reviews?: ReviewEntry[]
   item_updates?: ItemUpdate[]
+  monitor?: Monitor | null
 }
 
 export const ITEM_STATUSES: Record<string, string> = {
@@ -113,10 +114,19 @@ export const KIND_LABEL: Record<Mention['entity_kind'], string> = {
 // Atualizações de um caso em acompanhamento ("continua com dor", "melhorou", "já passou")
 export type ItemUpdate = { id: string; created_at: string; content: string; trend: string }
 
+// Monitorização (migration 042): reflexões de X em X dias até `until` (último dia, incluído), síntese no fim
+export type Monitor = {
+  started: string; until: string; days: number; every: number; question: string | null
+  phase: 'active' | 'synthesis' | 'done' | 'stopped'; last: string | null
+  synthesis?: { text: string; action: string; at: string } | null
+}
+
 export const TREND_LABELS: Record<string, string> = {
   same: '➖ mantém-se',
   better: '📈 melhorou',
   worse: '📉 piorou',
   resolved: '✅ resolvido',
   info: '📝 informação',
+  reflection: '💭 reflexão',
+  synthesis: '🧩 síntese',
 }

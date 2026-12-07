@@ -3,6 +3,7 @@ import * as A from '../lib/actions'
 import { dailyReviewOf, fmtDate, fmtDateTime, fmtEvent, localDay, nextWeeklyReview } from '../lib/format'
 import { ITEM_TYPES, REVIEW_RESULTS, TREND_LABELS, type Ref, type Refs, type ReviewItem } from '../lib/types'
 import InboxCard from './InboxCard'
+import { MonitorPanel, MonitorStart } from './Monitor'
 import ScopeEditor from './ScopeEditor'
 
 type Props = { item: ReviewItem; refs: Refs; onChanged: () => void }
@@ -14,13 +15,14 @@ const RULE_LABEL: Record<string, string> = {
   daily: 'conhecimento: guardar ou arquivar',
   case: 'caso em acompanhamento (revisto todos os dias)',
   explicit: 'data pedida na mensagem',
+  monitor: 'em monitorização',
 }
 
 // Uma revisão é uma decisão sobre a continuidade da relevância de um item (nota 03).
 // Opções: concluir · associar a próximo(s) evento(s) · rever noutro dia · revisão de domingo · arquivar
 export default function ReviewCard({ item, refs, onChanged }: Props) {
   const [notes, setNotes] = useState('')
-  const [mode, setMode] = useState<'none' | 'events' | 'day' | 'edit'>('none')
+  const [mode, setMode] = useState<'none' | 'events' | 'day' | 'edit' | 'monitor'>('none')
   const [day, setDay] = useState(localDay(1))
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -43,6 +45,8 @@ export default function ReviewCard({ item, refs, onChanged }: Props) {
   const isKnowledge = item.item_type === 'Learning' || item.item_type === 'Reference'
   // Caso em acompanhamento: mantém-se · melhorou · já passou (cada resposta fica na linha do tempo)
   const isCase = item.review_rule === 'case'
+  // Em monitorização: reflexão de hoje, ou síntese e decisão no fim do período
+  const isMonitor = item.review_rule === 'monitor' && !!item.monitor
   const updates = [...(item.item_updates ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))
   const daysOpen = Math.floor((Date.now() - new Date(item.created_at).getTime()) / 86_400_000)
   const tomorrow = () => dailyReviewOf(localDay(1))
@@ -102,7 +106,7 @@ export default function ReviewCard({ item, refs, onChanged }: Props) {
       )}
       <ScopeEditor scopes={item.item_scopes} groups={[]} editing={false} />
 
-      {(isCase || updates.length > 0) && (
+      {!isMonitor && (isCase || updates.some((u) => u.trend !== 'reflection' && u.trend !== 'synthesis')) && (
         <div className="links">
           <span className="links-label">Acompanhamento · aberto há {daysOpen} {daysOpen === 1 ? 'dia' : 'dias'}</span>
           {updates.length === 0 && <div className="small muted">Ainda sem atualizações.</div>}
@@ -126,6 +130,10 @@ export default function ReviewCard({ item, refs, onChanged }: Props) {
         </div>
       )}
 
+      {isMonitor && <MonitorPanel item={item} busy={busy} act={act} />}
+      {isMonitor && error && <p className="error">{error}</p>}
+
+      {!isMonitor && (<>
       <label>
         Notas da revisão (opcional)
         <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex: sem agravamento, manter monitorização" />
@@ -211,8 +219,14 @@ export default function ReviewCard({ item, refs, onChanged }: Props) {
         >
           Domingo
         </button>
+        <button disabled={busy} onClick={() => setMode(mode === 'monitor' ? 'none' : 'monitor')}
+          title="Refletir sobre este registo durante um período (no fim recebes uma síntese)">
+          🔍 Monitorizar…
+        </button>
         <button className="ghost" disabled={busy} onClick={() => act(() => A.recordReview(item.id, 'Archive', notes, null))}>Arquivar</button>
       </footer>
+      {mode === 'monitor' && <MonitorStart itemId={item.id} busy={busy} act={act} onCancel={() => setMode('none')} />}
+      </>)}
     </article>
   )
 }

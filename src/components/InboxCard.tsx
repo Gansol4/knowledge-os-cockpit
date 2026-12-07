@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import * as A from '../lib/actions'
-import { fmtDateTime, fmtEvent, fromLocalInput, nextWeeklyReview, toLocalInput } from '../lib/format'
+import { fmtDate, fmtDateTime, fmtEvent, fromLocalInput, nextWeeklyReview, toLocalInput } from '../lib/format'
+import { monitorDay } from '../lib/monitor'
+import { MonitorStart } from './Monitor'
 import { ITEM_STATUSES, ITEM_TYPES, REVIEW_RESULTS, TREND_LABELS, type InboxItem, type Ref, type Refs } from '../lib/types'
 import LinkEditor from './LinkEditor'
 import MentionResolver from './MentionResolver'
@@ -46,6 +48,7 @@ function DateField(props: {
 
 export default function InboxCard({ item, refs, onChanged, mode = 'inbox', startEditing = false }: Props) {
   const [editing, setEditing] = useState(startEditing)
+  const [monitoring, setMonitoring] = useState(false) // formulário "Monitorizar…" aberto
   const [title, setTitle] = useState(item.title)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -234,7 +237,20 @@ export default function InboxCard({ item, refs, onChanged, mode = 'inbox', start
               ✓ Validar
             </button>
           )}
-          {!['Completed', 'Archived'].includes(item.status) && (
+          {!['Completed', 'Archived'].includes(item.status) && item.review_rule !== 'case' && (
+            item.review_rule === 'monitor' ? (
+              <button className="ghost" disabled={busy} onClick={() => act(() => A.monitorFinish(item.id, 'stop'))}
+                title="Volta à revisão normal; as reflexões ficam no histórico">
+                Parar monitorização
+              </button>
+            ) : (
+              <button disabled={busy} onClick={() => setMonitoring(!monitoring)}
+                title="Refletir sobre este registo durante um período (no fim recebes uma síntese)">
+                🔍 Monitorizar…
+              </button>
+            )
+          )}
+          {!['Completed', 'Archived'].includes(item.status) && item.review_rule !== 'monitor' && (
             item.review_rule === 'case' ? (
               <button className="ghost" disabled={busy} onClick={() => act(() => A.stopTracking(item.id, nextWeeklyReview()))}
                 title="Volta à revisão de domingo; o histórico fica">
@@ -251,6 +267,16 @@ export default function InboxCard({ item, refs, onChanged, mode = 'inbox', start
       )}
       {mode === 'item' && item.review_rule === 'case' && (
         <p className="small muted">📈 Em acompanhamento: feedback no fecho de cada dia (21:30).</p>
+      )}
+      {monitoring && item.review_rule !== 'monitor' && (
+        <MonitorStart itemId={item.id} busy={busy} act={(fn) => act(async () => { await fn(); setMonitoring(false) })} onCancel={() => setMonitoring(false)} />
+      )}
+      {mode === 'item' && item.review_rule === 'monitor' && item.monitor && (
+        <p className="small muted">
+          🔍 Em monitorização até {fmtDate(item.monitor.until)}
+          {item.monitor.phase === 'synthesis' ? ' · período terminado: síntese e decisão na Revisão' : ` · dia ${monitorDay(item.monitor)} de ${item.monitor.days} · reflexões na Revisão e no fecho das 21:30`}
+          {item.monitor.question ? ` · ❓ ${item.monitor.question}` : ''}
+        </p>
       )}
     </article>
   )
