@@ -3,14 +3,13 @@ import { shareElementAsImage } from '../lib/exportImage'
 import UsVsThem from '../components/UsVsThem'
 import { duels } from '../lib/duels'
 import {
-  RANKS, fmt, n, loadTeams, loadNextLeagueGames, loadScoutData, type Team, type NextGame, type Row,
+  RANKS, n, loadTeams, loadNextLeagueGames, loadScoutData, type Team, type NextGame, type Row,
 } from '../lib/stats'
+import { T, statLabel, duelText, playerTags, type Lang } from '../lib/scoutText'
 
 type Scout = Awaited<ReturnType<typeof loadScoutData>>
-const fmtDay = new Intl.DateTimeFormat('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit' })
-const fmtTime = new Intl.DateTimeFormat('pt-PT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon' })
 const pct = (m: number, a: number) => (a ? Math.round((100 * m) / a) : null)
-const dec = (x: number | null, d = 1) => (x == null ? '–' : x.toLocaleString('pt-PT', { minimumFractionDigits: d, maximumFractionDigits: d }))
+const LANG_KEY = 'scout:lang'
 
 // Médias de um conjunto de jogos (percentagens pelos totais)
 function summary(rows: Row[]) {
@@ -28,46 +27,11 @@ function summary(rows: Row[]) {
     pm: t('plus_minus') / g,
   }
 }
-type Sum = ReturnType<typeof summary>
-type Tag = { text: string; tone: 'threat' | 'weak' | 'info' }
-
-// Pontos de atenção (regras simples e explícitas; só com amostra suficiente)
-function tags(s: Sum, last3: Sum | null): Tag[] {
-  const out: Tag[] = []
-  const p3 = pct(s.fg3m, s.fg3a), pft = pct(s.ftm, s.fta), p2 = pct(s.fg2m, s.fg2a)
-  if (p3 != null && ((s.fg3a_g >= 3 && p3 >= 35) || (s.fg3a >= 15 && p3 >= 38))) out.push({ text: `Atirador: ${dec(s.fg3a_g)} triplos/jogo a ${p3}%`, tone: 'threat' })
-  else if (s.fg3a_g >= 3 && p3 != null && p3 < 30) out.push({ text: `Lança muito de 3 com pouca eficácia (${s.fg3m}/${s.fg3a}, ${p3}%)`, tone: 'weak' })
-  else if (s.fg3a_g >= 4 && p3 != null) out.push({ text: `Volume de triplos: ${dec(s.fg3a_g)}/jogo a ${p3}%`, tone: 'info' })
-  else if (s.min >= 15 && s.fg3a < 0.5 * s.games) out.push({ text: 'Quase não lança de 3', tone: 'weak' })
-  else if (s.fg3a >= 10 && p3 != null && p3 < 25) out.push({ text: `Pouca ameaça de 3 (${s.fg3m}/${s.fg3a})`, tone: 'weak' })
-  if (s.fta >= 10 && pft != null && pft < 65) out.push({ text: `Lances livres fracos (${pft}%): a falta é opção`, tone: 'weak' })
-  if (s.fta >= 10 && pft != null && pft >= 85) out.push({ text: `Lances livres seguros (${pft}%)`, tone: 'threat' })
-  if (s.fta_g >= 4) out.push({ text: `Vai muito à linha (${dec(s.fta_g)} LL/jogo)`, tone: 'threat' })
-  if (s.fg2a >= 15 && p2 != null && p2 >= 58) out.push({ text: `Finaliza bem perto do cesto (2P ${p2}%)`, tone: 'threat' })
-  if (s.fg2a >= 15 && p2 != null && p2 < 42) out.push({ text: `Pouco eficaz de 2 (${p2}%)`, tone: 'weak' })
-  if (s.ast >= 4) out.push({ text: `Organizador: ${dec(s.ast)} ast/jogo`, tone: 'threat' })
-  if (s.tov >= 2.5 || (s.ast >= 2 && s.tov > s.ast)) out.push({ text: `Perde bolas (${dec(s.tov)}/jogo)`, tone: 'weak' })
-  if (s.orb >= 2) out.push({ text: `Ressalto ofensivo (${dec(s.orb)}/jogo)`, tone: 'threat' })
-  if (s.usg != null && s.usg >= 25 && s.min >= 15) out.push({ text: `Muito uso da bola (USG ${Math.round(s.usg)}%)`, tone: 'info' })
-  if (s.ts != null && s.pts >= 8 && s.ts >= 60) out.push({ text: `Muito eficiente (TS ${Math.round(s.ts)}%)`, tone: 'threat' })
-  if (s.ts != null && s.fga_g >= 6 && s.ts < 48) out.push({ text: `Pouco eficiente (TS ${Math.round(s.ts)}%)`, tone: 'weak' })
-  if (s.stl >= 1.5) out.push({ text: `Rouba bolas (${dec(s.stl)}/jogo)`, tone: 'threat' })
-  if (s.blk >= 1) out.push({ text: `Desarma (${dec(s.blk)}/jogo)`, tone: 'threat' })
-  if (s.pf >= 3.5) out.push({ text: `Faz muitas faltas (${dec(s.pf)}/jogo)`, tone: 'weak' })
-  if (s.fd >= 4) out.push({ text: `Provoca faltas (${dec(s.fd)}/jogo)`, tone: 'threat' })
-  if (last3 && s.games >= 6) {
-    const d = last3.pts - s.pts
-    if (d >= 5) out.push({ text: `Em forma: ${dec(last3.pts)} pts nos últimos 3 (época ${dec(s.pts)})`, tone: 'threat' })
-    if (d <= -5) out.push({ text: `Em baixo: ${dec(last3.pts)} pts nos últimos 3 (época ${dec(s.pts)})`, tone: 'info' })
-    const dm = last3.min - s.min
-    if (Math.abs(dm) >= 6) out.push({ text: `Minutos ${dm > 0 ? 'a subir' : 'a descer'}: ${Math.round(last3.min)} nos últimos 3 (época ${Math.round(s.min)})`, tone: 'info' })
-  }
-  return out
-}
 
 const noteKey = (teamId: string, who: string) => `scout:${teamId}:${who}`
 
-// Scouting do adversário: equipa (perfil e posição na liga, últimos jogos) e ficha de cada jogador com pontos de atenção
+// Scouting do adversário: equipa (perfil e posição na liga, últimos jogos, Benfica vs adversário) e ficha de cada jogador.
+// O relatório (ecrã, imagem, PDF e resumo) sai em inglês ou português; os botões ficam em português.
 export default function Scouting() {
   const [teams, setTeams] = useState<Team[]>([])
   const [next, setNext] = useState<NextGame[]>([])
@@ -77,7 +41,18 @@ export default function Scouting() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [edits, setEdits] = useState<Record<string, string>>({}) // notas alteradas nesta visita (o resto vem do dispositivo)
+  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'pt' ? 'pt' : 'en'))
   const ref = useRef<HTMLDivElement>(null)
+  const L = T(lang)
+  const dec = (x: number | null, d = 1) => (x == null ? '–' : x.toLocaleString(L.locale, { minimumFractionDigits: d, maximumFractionDigits: d }))
+  const fmtDay = new Intl.DateTimeFormat(L.locale, { weekday: 'short', day: '2-digit', month: '2-digit' })
+  const fmtTime = new Intl.DateTimeFormat(L.locale, { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon' })
+  const fmtDayPt = new Intl.DateTimeFormat('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit' })
+
+  function setLang(l: Lang) {
+    setLangState(l)
+    localStorage.setItem(LANG_KEY, l)
+  }
 
   useEffect(() => {
     ;(async () => {
@@ -120,7 +95,7 @@ export default function Scouting() {
         const rs = [...rows].sort((a, b) => String(a.game_date).localeCompare(String(b.game_date)))
         const s = summary(rs)
         const last3 = rs.length >= 6 ? summary(rs.slice(-3)) : null
-        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: tags(s, last3) }
+        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: playerTags(s, last3, lang) }
       })
       .sort((a, b) => b.s.min - a.s.min)
     const strengths = RANKS.filter((k) => k.m.better !== 'none' && (n(season?.[k.rk]) ?? 99) <= 3)
@@ -128,20 +103,21 @@ export default function Scouting() {
     // Jogos desta época entre as duas equipas
     const own = teams.find((t) => t.is_own) ?? null
     const h2h = own ? data.games.filter((g) => g.home_team_id === own.id || g.away_team_id === own.id).map((g) =>
-      `J${g.round ?? '?'} ${g.home.short_name || g.home.name} ${g.home_pts}–${g.away_pts} ${g.away.short_name || g.away.name}`) : []
+      `${lang === 'en' ? 'R' : 'J'}${g.round ?? '?'} ${g.home.short_name || g.home.name} ${g.home_pts}–${g.away_pts} ${g.away.short_name || g.away.name}`) : []
     return { season, games, oppName, players, strengths, weaknesses, teamsCount: data.season.length, own, h2h }
-  }, [data, team, teams])
+  }, [data, team, teams, lang])
 
   // Nota de equipa ("team") ou de um jogador: a desta visita ou a guardada no dispositivo
   const note = (who: string) => {
-    if (!team) return ""
+    if (!team) return ''
     const k = noteKey(team.id, who)
-    return k in edits ? edits[k] : localStorage.getItem(k) ?? ""
+    return k in edits ? edits[k] : localStorage.getItem(k) ?? ''
   }
 
   function setNote(who: string, v: string) {
-    if (team) setEdits((x) => ({ ...x, [noteKey(team.id, who)]: v }))
-    if (team) localStorage.setItem(noteKey(team.id, who), v)
+    if (!team) return
+    setEdits((x) => ({ ...x, [noteKey(team.id, who)]: v }))
+    localStorage.setItem(noteKey(team.id, who), v)
   }
 
   async function share() {
@@ -149,7 +125,7 @@ export default function Scouting() {
     setBusy(true)
     setMsg(null)
     try {
-      setMsg(await shareElementAsImage(ref.current, `scouting-${team.short_name || team.name}.png`, `Scouting ${team.name}`))
+      setMsg(await shareElementAsImage(ref.current, `scouting-${team.short_name || team.name}-${lang}.png`, `Scouting ${team.name}`))
     } catch (e) {
       setMsg(`Não consegui gerar a imagem: ${e instanceof Error ? e.message : e}`)
     } finally {
@@ -157,39 +133,43 @@ export default function Scouting() {
     }
   }
 
+  const rd = (lang === 'en' ? 'R' : 'J')
+  const wl = (s: Row) => L.record(n(s.wins) ?? 0, (n(s.games) ?? 0) - (n(s.wins) ?? 0))
+
   // Linhas "Benfica vs adversário" do resumo: vantagens de cada lado (sem o bloco Geral)
   function usVsThemLines(): string[] {
     if (!view?.own || !team || !data) return []
     const rows = duels(data.season, view.own.id, team.id).flatMap((g) => g.rows.map((r) => ({ ...r, g: g.title })))
     const side = (e: string) => rows.filter((r) => r.edge === e && r.g !== 'Geral')
-      .map((r) => `${r.label}${r.g.includes('nosso ataque') ? ' (ataque)' : r.g.includes('ataque deles') ? ' (defesa)' : ''}`)
+      .map((r) => `${duelText(r.label, lang)}${r.g.includes('nosso ataque') ? ` (${L.ourAttack})` : r.g.includes('ataque deles') ? ` (${L.ourDefence})` : ''}`)
     return [
-      '', `*${view.own.name} vs ${team.name}*`,
-      ...(view.h2h.length ? [`Confronto direto: ${view.h2h.join(' · ')}`] : []),
-      ...(side('us').length ? [`◀ Vantagem nossa: ${side('us').join(', ')}`] : []),
-      ...(side('them').length ? [`▶ Vantagem deles: ${side('them').join(', ')}`] : []),
+      '', `*${view.own.name} ${L.vs} ${team.name}*`,
+      ...(view.h2h.length ? [`${L.h2h}: ${view.h2h.join(' · ')}`] : []),
+      ...(side('us').length ? [`◀ ${L.ourEdge}: ${side('us').join(', ')}`] : []),
+      ...(side('them').length ? [`▶ ${L.theirEdge}: ${side('them').join(', ')}`] : []),
     ]
   }
 
   async function copyText() {
     if (!view || !team) return
     const s = view.season
+    const rk = (k: string) => L.ord(n(s?.[k]) ?? 0)
     const lines = [
-      `🔎 *Scouting ${team.name}*${game ? ` · J${game.round ?? '?'} ${fmtDay.format(new Date(game.start_at))}` : ''}`,
-      s ? `${n(s.wins)}V-${(n(s.games) ?? 0) - (n(s.wins) ?? 0)}D · ataque ${n(s.rk_ortg)}.º · defesa ${n(s.rk_drtg)}.º · ritmo ${n(s.rk_pace)}.º (de ${view.teamsCount})` : '',
-      view.strengths.length ? `*Forças:* ${view.strengths.map((k) => `${k.label} (${n(s?.[k.rk])}.º)`).join(', ')}` : '',
-      view.weaknesses.length ? `*Fraquezas:* ${view.weaknesses.map((k) => `${k.label} (${n(s?.[k.rk])}.º)`).join(', ')}` : '',
+      `🔎 *Scouting ${team.name}*${game ? ` · ${rd}${game.round ?? '?'} ${fmtDay.format(new Date(game.start_at))}` : ''}`,
+      s ? `${wl(s)} · ${L.attack} ${rk('rk_ortg')} · ${L.defence} ${rk('rk_drtg')} · ${L.pace} ${rk('rk_pace')} (${L.of} ${view.teamsCount})` : '',
+      view.strengths.length ? `*${L.strengths}:* ${view.strengths.map((k) => `${statLabel(k.key, lang, k.label)} (${rk(k.rk)})`).join(', ')}` : '',
+      view.weaknesses.length ? `*${L.weaknesses}:* ${view.weaknesses.map((k) => `${statLabel(k.key, lang, k.label)} (${rk(k.rk)})`).join(', ')}` : '',
       ...usVsThemLines(),
-      note("team") ? `\n${note("team")}` : '',
+      note('team') ? `\n${note('team')}` : '',
       '',
       ...view.players.slice(0, 9).flatMap((p) => [
-        `*${p.number ? '#' + p.number + ' ' : ''}${p.name}* — ${Math.round(p.s.min)} min, ${dec(p.s.pts)} pts, ${dec(p.s.trb)} res, ${dec(p.s.ast)} ast · 3P ${p.s.fg3m}/${p.s.fg3a} · LL ${pct(p.s.ftm, p.s.fta) ?? '–'}%`,
+        `*${p.number ? '#' + p.number + ' ' : ''}${p.name}* — ${Math.round(p.s.min)} min, ${dec(p.s.pts)} ${L.pts}, ${dec(p.s.trb)} ${L.reb}, ${dec(p.s.ast)} ${L.ast} · 3P ${p.s.fg3m}/${p.s.fg3a} · ${L.ft} ${pct(p.s.ftm, p.s.fta) ?? '–'}%`,
         ...p.tags.slice(0, 3).map((t) => `  ${t.tone === 'threat' ? '⚠️' : t.tone === 'weak' ? '🎯' : '•'} ${t.text}`),
         ...(note(p.id) ? [`  📝 ${note(p.id)}`] : []),
       ]),
     ].filter((x, i, a) => x !== '' || a[i - 1] !== '')
     await navigator.clipboard.writeText(lines.join('\n'))
-    setMsg('Resumo copiado — cola no WhatsApp.')
+    setMsg(lang === 'en' ? 'Resumo em inglês copiado — cola no WhatsApp.' : 'Resumo copiado — cola no WhatsApp.')
   }
 
   if (error) return <p className="error">{error}</p>
@@ -203,7 +183,7 @@ export default function Scouting() {
             <optgroup label="Próximos jogos (agenda)">
               {next.map((g) => (
                 <option key={g.title + g.start_at} value={g.teamId}>
-                  J{g.round ?? '?'} · {fmtDay.format(new Date(g.start_at))} · {teams.find((t) => t.id === g.teamId)?.name}{g.home == null ? '' : g.home ? ' (casa)' : ' (fora)'}
+                  J{g.round ?? '?'} · {fmtDayPt.format(new Date(g.start_at))} · {teams.find((t) => t.id === g.teamId)?.name}{g.home == null ? '' : g.home ? ' (casa)' : ' (fora)'}
                 </option>
               ))}
             </optgroup>
@@ -212,63 +192,68 @@ export default function Scouting() {
             {teams.filter((t) => !t.is_own).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </optgroup>
         </select>
+        <div className="seg seg-small" role="group" aria-label="Língua do relatório">
+          <button className={lang === 'en' ? 'active' : ''} onClick={() => setLang('en')} title="Relatório em inglês">EN</button>
+          <button className={lang === 'pt' ? 'active' : ''} onClick={() => setLang('pt')} title="Relatório em português">PT</button>
+        </div>
         <button className="primary" disabled={busy || !view} onClick={share}>{busy ? 'A gerar…' : 'Partilhar imagem'}</button>
         <button disabled={!view} onClick={copyText}>Copiar resumo</button>
         <button className="ghost" onClick={() => window.print()}>PDF</button>
       </div>
       {msg && <p className="small muted no-print">{msg}</p>}
       {!view || !team ? <p className="muted">A carregar…</p> : (
-        <div className="report card" ref={ref}>
+        <div className="report card" ref={ref} lang={lang}>
           <div className="rep-head">
             <div className="small muted">
-              Scouting · Liga Betclic{game ? ` · J${game.round ?? '?'} · ${fmtDay.format(new Date(game.start_at))} ${fmtTime.format(new Date(game.start_at))}${game.home == null ? '' : game.home ? ' · em casa' : ' · fora'}` : ''}
+              Scouting · {L.league}{game ? ` · ${rd}${game.round ?? '?'} · ${fmtDay.format(new Date(game.start_at))} ${fmtTime.format(new Date(game.start_at))}${game.home == null ? '' : game.home ? ` · ${L.home}` : ` · ${L.away}`}` : ''}
             </div>
             <div className="rep-score"><b className="scout-name">{team.name}</b></div>
             {view.season && (
               <div className="small muted">
-                {n(view.season.wins)}V–{(n(view.season.games) ?? 0) - (n(view.season.wins) ?? 0)}D · {dec(n(view.season.pts))} pts marcados · {dec(n(view.season.opp_pts))} sofridos
+                {wl(view.season)} · {dec(n(view.season.pts))} {L.ptsFor} · {dec(n(view.season.opp_pts))} {L.ptsAgainst}
               </div>
             )}
             <div className="form-chips">
               {view.games.slice(-5).map((g) => {
                 const w = (n(g.pts) ?? 0) > (n(g.opp_pts) ?? 0)
-                return <span key={String(g.game_id)} className={`chip ${w ? 'win' : 'loss'}`} title={`${view.oppName(g.game_id)} ${g.pts}-${g.opp_pts}`}>{w ? 'V' : 'D'}</span>
+                return <span key={String(g.game_id)} className={`chip ${w ? 'win' : 'loss'}`} title={`${view.oppName(g.game_id)} ${g.pts}-${g.opp_pts}`}>{w ? L.win : L.loss}</span>
               })}
-              <span className="small muted">últimos 5</span>
+              <span className="small muted">{L.last5}</span>
             </div>
           </div>
 
           {view.own && data && (
             <>
-              <h3 className="section-title">{view.own.name} vs {team.name}</h3>
-              <UsVsThem season={data.season} us={view.own} them={team} h2h={view.h2h} />
+              <h3 className="section-title">{view.own.name} {L.vs} {team.name}</h3>
+              <UsVsThem season={data.season} us={view.own} them={team} h2h={view.h2h} lang={lang} />
             </>
           )}
 
-          <h3 className="section-title">Perfil da equipa · posição na liga</h3>
+          <h3 className="section-title">{L.profile}</h3>
           {view.season && (
             <div className="rep-ranks">
               {RANKS.map((k) => {
                 const rk = n(view.season![k.rk])
                 const cls = k.m.better === 'none' ? '' : rk != null && rk <= 3 ? ' rk-top' : rk != null && rk >= 10 ? ' rk-low' : ''
+                const v = n(view.season![k.key])
                 return (
                   <div key={k.rk} className={`rep-rank${cls}`}>
-                    <span className="rk">{rk}.º</span>
-                    <span className="small">{k.label}</span>
-                    <span className="small muted">{fmt(n(view.season![k.key]), k.m)}</span>
+                    <span className="rk">{rk == null ? '–' : L.ord(rk)}</span>
+                    <span className="small">{statLabel(k.key, lang, k.label)}</span>
+                    <span className="small muted">{dec(v)}{k.m.unit ?? ''}</span>
                   </div>
                 )
               })}
             </div>
           )}
-          <p className="small muted">Contorno azul = top 3 da liga (ponto forte) · laranja = 10.º ou pior (ponto fraco). 1.º = melhor; na defesa, perdas e eFG% adversário, menos é melhor.</p>
-          <NoteBox value={note("team") ?? ''} onChange={(v) => setNote('team', v)} placeholder="Notas sobre a equipa (sistemas, ritmo, defesa…)" />
+          <p className="small muted">{L.rankNote}</p>
+          <NoteBox value={note('team')} onChange={(v) => setNote('team', v)} placeholder={L.teamNotesPh} />
 
-          <h3 className="section-title">Jogos</h3>
+          <h3 className="section-title">{L.games}</h3>
           <div className="table-wrap">
             <table className="data rep-players">
               <thead>
-                <tr><th>J</th><th>Adv</th><th className="num">Res.</th><th className="num">Posses</th><th className="num">ORtg</th><th className="num">DRtg</th><th className="num">eFG%</th><th className="num">3P%</th><th className="num">Perd%</th><th className="num">RO%</th></tr>
+                <tr>{L.gamesHead.map((h, i) => <th key={h} className={i >= 2 ? 'num' : ''}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {[...view.games].reverse().map((g) => (
@@ -283,33 +268,33 @@ export default function Scouting() {
             </table>
           </div>
 
-          <h3 className="section-title">Jogadores ({view.players.length})</h3>
+          <h3 className="section-title">{L.players} ({view.players.length})</h3>
           <div className="legend small">
-            <span className="legend-item"><span className="swatch s2" /> ⚠️ ameaça</span>
-            <span className="legend-item"><span className="swatch s1" /> 🎯 ponto a explorar</span>
-            <span className="legend-item"><span className="swatch neutral" /> • contexto</span>
+            <span className="legend-item"><span className="swatch s2" /> {L.legendThreat}</span>
+            <span className="legend-item"><span className="swatch s1" /> {L.legendWeak}</span>
+            <span className="legend-item"><span className="swatch neutral" /> {L.legendInfo}</span>
           </div>
           <div className="scout-players">
             {view.players.map((p) => (
               <div key={p.id} className="scout-card">
                 <div className="scout-head">
                   <b>{p.number && <span className="muted">#{p.number} </span>}{p.name}</b>
-                  <span className="small muted">{p.s.games} jg · {p.s.starts} tit. · {Math.round(p.s.min)} min</span>
+                  <span className="small muted">{L.card(p.s.games, p.s.starts, Math.round(p.s.min))}</span>
                 </div>
                 <div className="scout-stats">
-                  <span><b>{dec(p.s.pts)}</b> pts</span>
-                  <span><b>{dec(p.s.trb)}</b> res ({dec(p.s.orb)} of)</span>
-                  <span><b>{dec(p.s.ast)}</b> ast</span>
-                  <span><b>{dec(p.s.tov)}</b> perd</span>
-                  <span><b>{dec(p.s.stl)}</b> rb</span>
+                  <span><b>{dec(p.s.pts)}</b> {L.pts}</span>
+                  <span><b>{dec(p.s.trb)}</b> {L.reb} ({dec(p.s.orb)} {L.off})</span>
+                  <span><b>{dec(p.s.ast)}</b> {L.ast}</span>
+                  <span><b>{dec(p.s.tov)}</b> {L.tov}</span>
+                  <span><b>{dec(p.s.stl)}</b> {L.stl}</span>
                 </div>
                 <div className="scout-stats small">
                   <span>2P {p.s.fg2m}/{p.s.fg2a} ({pct(p.s.fg2m, p.s.fg2a) ?? '–'}%)</span>
                   <span>3P {p.s.fg3m}/{p.s.fg3a} ({pct(p.s.fg3m, p.s.fg3a) ?? '–'}%)</span>
-                  <span>LL {p.s.ftm}/{p.s.fta} ({pct(p.s.ftm, p.s.fta) ?? '–'}%)</span>
+                  <span>{L.ft} {p.s.ftm}/{p.s.fta} ({pct(p.s.ftm, p.s.fta) ?? '–'}%)</span>
                   <span>TS {p.s.ts == null ? '–' : Math.round(p.s.ts)}%</span>
                   <span>USG {p.s.usg == null ? '–' : Math.round(p.s.usg)}%</span>
-                  {p.last3 && <span className="muted">últ. 3: {dec(p.last3.pts)} pts · {Math.round(p.last3.min)} min</span>}
+                  {p.last3 && <span className="muted">{L.last3}: {dec(p.last3.pts)} {L.pts} · {Math.round(p.last3.min)} min</span>}
                 </div>
                 {p.tags.length > 0 && (
                   <ul className="scout-tags">
@@ -318,7 +303,7 @@ export default function Scouting() {
                     ))}
                   </ul>
                 )}
-                <NoteBox value={note(p.id) ?? ''} onChange={(v) => setNote(p.id, v)} placeholder="As tuas notas (vídeo, tendências, como defender)…" />
+                <NoteBox value={note(p.id)} onChange={(v) => setNote(p.id, v)} placeholder={L.playerNotesPh} />
                 <div className="scout-links small no-export no-print">
                   <a href={`https://www.google.com/search?q=${encodeURIComponent(`"${p.name}" site:eurobasket.com`)}`} target="_blank" rel="noreferrer">Eurobasket</a>
                   <a href={`https://www.google.com/search?q=${encodeURIComponent(`"${p.name}" site:basketball.realgm.com`)}`} target="_blank" rel="noreferrer">RealGM</a>
@@ -326,8 +311,8 @@ export default function Scouting() {
               </div>
             ))}
           </div>
-          <p className="small muted">Médias por jogo na Liga Betclic 2026/27 (fichas da FPB) · só jogadores no plantel atual · pontos de atenção gerados por regras a partir dos números.</p>
-          <p className="small muted rep-foot">Fonte: FPB · Knowledge OS</p>
+          <p className="small muted">{L.footer}</p>
+          <p className="small muted rep-foot">{L.source}</p>
         </div>
       )}
     </div>

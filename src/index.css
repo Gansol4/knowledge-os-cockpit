@@ -252,6 +252,8 @@ td.up, td.down { color: var(--text); }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
 .seg button { border: none; border-radius: 0; background: var(--card); color: var(--muted); padding: 8px 16px; }
 .seg button.active { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.seg.seg-small { margin-bottom: 0; }
+.seg.seg-small button { padding: 6px 10px; font-size: 13px; }
 
 /* Scouting */
 .scout-name { font-size: 1.5rem !important; }
