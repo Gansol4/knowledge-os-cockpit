@@ -14,6 +14,8 @@ const TYPE_LABEL: Record<string, string> = {
   review_backlog: 'Revisões acumuladas',
   system_failure: 'Sistema',
   case_persistent: 'Caso persistente',
+  stat_deviation: 'Estatística: desvio',
+  stat_trend: 'Estatística: tendência',
 }
 
 export const OPEN_ALERT_STATUSES = ['new', 'sent', 'seen']
