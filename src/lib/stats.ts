@@ -179,7 +179,9 @@ export async function loadScoutData(teamId: string) {
     supabase.from('stat_team_game_adv').select('*').eq('team_id', teamId),
     supabase.from('stat_player_game_adv').select('*').eq('team_id', teamId),
     supabase.from('stat_team_season').select('*'),
-    supabase.from('stat_players').select('id, name, team_id').eq('team_id', teamId),
+    // altura e nacionalidade (migration 040); sem a 040, só id e nome
+    supabase.from('stat_players').select('id, name, team_id, height_cm, nationality').eq('team_id', teamId)
+      .then((r) => (r.error ? supabase.from('stat_players').select('id, name, team_id').eq('team_id', teamId) : r)),
     supabase.from('stat_team_game_adv').select(SEASON_EXTRA_COLS),
   ])
   const err = g.error ?? t.error ?? p.error ?? s.error ?? pl.error ?? all.error
@@ -216,5 +218,7 @@ export async function loadScoutData(teamId: string) {
     playerRows: (p.data ?? []) as Row[],
     season,
     current: new Set(((pl.data ?? []) as { id: string }[]).map((x) => x.id)), // jogadores cuja equipa atual é esta
+    bio: new Map(((pl.data ?? []) as { id: string; height_cm?: number | null; nationality?: string | null }[])
+      .map((x) => [x.id, { height_cm: x.height_cm ?? null, nationality: x.nationality ?? null }])),
   }
 }

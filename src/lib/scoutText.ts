@@ -218,3 +218,45 @@ export const PPT = {
     source: 'FONTE: FICHAS DA FPB · KNOWLEDGE OS | MÉDIAS POR JOGO | — = NÃO DISPONÍVEL',
   },
 }
+
+// ---------- Altura, nacionalidade (FPB) e posição estimada ----------
+export function fmtHeight(cm: number | null | undefined): string {
+  if (!cm) return ''
+  const inches = Math.round(cm / 2.54)
+  return `${(cm / 100).toFixed(2)} m / ${Math.floor(inches / 12)}'${inches % 12}"`
+}
+
+const NAT_EN: Record<string, string> = {
+  'Estados Unidos da América': 'USA', 'Portugal': 'Portugal', 'Angola': 'Angola', 'Brasil': 'Brazil', 'Cabo Verde': 'Cape Verde',
+  'Espanha': 'Spain', 'França': 'France', 'Moçambique': 'Mozambique', 'Guiné-Bissau': 'Guinea-Bissau', 'São Tomé e Príncipe': 'São Tomé and Príncipe',
+  'Canadá': 'Canada', 'Reino Unido': 'United Kingdom', 'Inglaterra': 'England', 'Alemanha': 'Germany', 'Itália': 'Italy', 'Sérvia': 'Serbia',
+  'Croácia': 'Croatia', 'Eslovénia': 'Slovenia', 'Lituânia': 'Lithuania', 'Letónia': 'Latvia', 'Ucrânia': 'Ukraine', 'Rússia': 'Russia',
+  'Senegal': 'Senegal', 'Nigéria': 'Nigeria', 'Camarões': 'Cameroon', 'Mali': 'Mali', 'Costa do Marfim': 'Ivory Coast', 'Congo': 'Congo',
+  'República Democrática do Congo': 'DR Congo', 'Venezuela': 'Venezuela', 'Argentina': 'Argentina', 'Uruguai': 'Uruguay', 'Grécia': 'Greece',
+  'Turquia': 'Turkey', 'Bélgica': 'Belgium', 'Países Baixos': 'Netherlands', 'Holanda': 'Netherlands', 'Suécia': 'Sweden', 'Finlândia': 'Finland',
+  'República Dominicana': 'Dominican Republic', 'Porto Rico': 'Puerto Rico', 'Jamaica': 'Jamaica', 'Bahamas': 'Bahamas',
+}
+export function natLabel(nat: string | null | undefined, lang: Lang): string {
+  if (!nat) return ''
+  if (lang === 'pt') return nat === 'Estados Unidos da América' ? 'EUA' : nat
+  return NAT_EN[nat] ?? nat
+}
+
+// Posição provável a partir dos números e da altura (a FPB não publica a posição) — só sugestão
+export function estPosition(s: TagFacts & { trb: number }, cm: number | null | undefined): string {
+  const h = cm ?? 0
+  if (h) {
+    // Com altura (FPB): a altura decide a família, os números afinam
+    if (h <= 190) return s.ast >= 3 ? 'PG' : 'PG / SG'
+    if (h <= 196) return s.ast >= 4 ? 'PG' : s.ast >= 2.5 ? 'PG / SG' : 'SG'
+    if (h <= 201) return s.ast >= 4 ? 'SG' : s.fg3a_g >= 3 && s.orb < 1.5 ? 'SF' : 'SF / PF'
+    if (h <= 205) return s.blk >= 1 || (s.orb >= 2 && s.fg3a_g < 1) ? 'PF / C' : s.fg3a_g >= 3 ? 'SF / PF' : 'PF'
+    return s.fg3a_g >= 2.5 ? 'PF / C' : 'C'
+  }
+  // Sem altura: só pelos números
+  if (s.blk >= 1 || (s.orb >= 2 && s.fg3a_g < 1)) return 'C'
+  if (s.ast >= 4) return 'PG'
+  if (s.orb >= 1.5 || s.trb >= 6) return s.fg3a_g >= 3 ? 'SF / PF' : 'PF'
+  if (s.ast >= 2.5) return 'PG / SG'
+  return s.fg3a_g >= 2 ? 'SG / SF' : 'SF'
+}

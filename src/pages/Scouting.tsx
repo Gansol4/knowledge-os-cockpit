@@ -5,8 +5,8 @@ import { duels, rankOf } from '../lib/duels'
 import {
   RANKS, n, loadTeams, loadNextLeagueGames, loadScoutData, type Team, type NextGame, type Row,
 } from '../lib/stats'
-import { T, statLabel, duelText, playerTags, playerPlan, type Lang, type Plan } from '../lib/scoutText'
-import { loadNotes, saveNote, type NoteData, type Notes } from '../lib/scoutNotes'
+import { T, statLabel, duelText, playerTags, playerPlan, fmtHeight, natLabel, estPosition, type Lang, type Plan } from '../lib/scoutText'
+import { loadNotes, saveFields, addLines, type NoteData, type Notes, type TextField } from '../lib/scoutNotes'
 
 type Scout = Awaited<ReturnType<typeof loadScoutData>>
 const pct = (m: number, a: number) => (a ? Math.round((100 * m) / a) : null)
@@ -43,6 +43,7 @@ export default function Scouting() {
   const [msg, setMsg] = useState<string | null>(null)
   const [notesOf, setNotesOf] = useState<{ teamId: string; notes: Notes; shared: boolean } | null>(null)
   const timers = useRef<Record<string, number>>({})
+  const patches = useRef<Record<string, Partial<Record<keyof NoteData, unknown>>>>({}) // campos por gravar, por assunto
   const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'pt' ? 'pt' : 'en'))
   const ref = useRef<HTMLDivElement>(null)
   const L = T(lang)
@@ -81,6 +82,22 @@ export default function Scouting() {
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
   }, [teamId])
 
+  // Ao voltar ao Cockpit (ex: depois de mandar notas "Scout:" pelo WhatsApp), relê as notas
+  useEffect(() => {
+    if (!teamId) return
+    const reload = () => {
+      if (document.visibilityState !== 'visible' || Object.keys(patches.current).length) return
+      const subjects = loaded?.teamId === teamId ? ['team', ...loaded.data.current] : ['team']
+      loadNotes(teamId, subjects).then((nt) => setNotesOf({ teamId, ...nt })).catch(() => {})
+    }
+    document.addEventListener('visibilitychange', reload)
+    window.addEventListener('focus', reload)
+    return () => {
+      document.removeEventListener('visibilitychange', reload)
+      window.removeEventListener('focus', reload)
+    }
+  }, [teamId, loaded])
+
   const team = teams.find((t) => t.id === teamId)
   const data = loaded?.teamId === teamId ? loaded.data : null
   const game = next.find((g) => g.teamId === teamId) ?? null
@@ -103,7 +120,10 @@ export default function Scouting() {
         const rs = [...rows].sort((a, b) => String(a.game_date).localeCompare(String(b.game_date)))
         const s = summary(rs)
         const last3 = rs.length >= 6 ? summary(rs.slice(-3)) : null
-        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: playerTags(s, last3, lang), plan: playerPlan(s, lang) }
+        const bio = data.bio.get(id)
+        // Altura e nacionalidade da FPB e posição estimada: usadas quando o campo está vazio
+        const auto = { pos: estPosition(s, bio?.height_cm), height: fmtHeight(bio?.height_cm), nat: natLabel(bio?.nationality, lang) }
+        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: playerTags(s, last3, lang), plan: playerPlan(s, lang), auto }
       })
       .sort((a, b) => b.s.min - a.s.min)
     const profile = RANKS.map((k) => {
@@ -122,19 +142,39 @@ export default function Scouting() {
 
   // Notas da equipa ("team") e de cada jogador (base de dados; sem a migration 039, só neste dispositivo)
   const notes = notesOf?.teamId === teamId ? notesOf.notes : {}
-  const field = (who: string, k: keyof NoteData) => notes[who]?.[k] ?? ''
+  const field = (who: string, k: TextField) => notes[who]?.[k] ?? ''
   const note = (who: string) => field(who, 'note')
 
-  function setField(who: string, k: keyof NoteData, v: string) {
+  // Altera campos de uma ficha (null = apagar) e grava ~0,7 s depois só esses campos
+  function patchNote(who: string, patch: Partial<Record<keyof NoteData, unknown>>, now = false) {
     if (!team || !notesOf || notesOf.teamId !== team.id) return
-    const d = { ...notesOf.notes[who], [k]: v }
-    setNotesOf({ ...notesOf, notes: { ...notesOf.notes, [who]: d } })
+    const d = { ...notesOf.notes[who] } as Record<string, unknown>
+    for (const [k, v] of Object.entries(patch)) {
+      if (v == null) delete d[k]
+      else d[k] = v
+    }
+    setNotesOf({ ...notesOf, notes: { ...notesOf.notes, [who]: d as NoteData } })
+    patches.current[who] = { ...patches.current[who], ...patch }
     const tid = team.id, shared = notesOf.shared
     clearTimeout(timers.current[who])
     timers.current[who] = window.setTimeout(() => {
-      saveNote(tid, who, d, shared).catch((e) => setMsg(`Não consegui guardar a nota: ${e instanceof Error ? e.message : e}`))
-    }, 700)
+      const p = patches.current[who]
+      delete patches.current[who]
+      saveFields(tid, who, p, shared).catch((e) => setMsg(`Não consegui guardar a nota: ${e instanceof Error ? e.message : e}`))
+    }, now ? 0 : 700)
   }
+  const setField = (who: string, k: TextField, v: string) => patchNote(who, { [k]: v })
+
+  // Sugestões do sistema (notas "Scout:" do WhatsApp): aceitar junta-as aos campos; descartar apaga-as
+  function acceptSugg(who: string) {
+    const d = notes[who], sg = d?.sugg
+    if (!sg) return
+    patchNote(who, {
+      profile: addLines(d.profile, sg.profile), defend: addLines(d.defend, sg.defend), attack: addLines(d.attack, sg.attack),
+      ...(sg.key?.trim() && !d.key?.trim() ? { key: sg.key.trim() } : {}), sugg: null,
+    }, true)
+  }
+  const discardSugg = (who: string) => patchNote(who, { sugg: null }, true)
   const setNote = (who: string, v: string) => setField(who, 'note', v)
 
   // Mensagem-chave da equipa por omissão: vantagens de cada lado (ataque/defesa)
@@ -164,8 +204,14 @@ export default function Scouting() {
         lang,
         us: { name: own?.name ?? 'SL Benfica', short: own?.short_name || 'SLB', row: ownRow, record: rec(ownRow) },
         them: { name: team.name, short: team.short_name || team.name.slice(0, 3), row: view.season, record: rec(view.season), games: view.games.length },
-        subtitle, teamKey: field('team', 'key') || teamKeySuggestion(),
-        players: (players.length ? players : view.players.slice(0, 8)).map((p) => ({ number: p.number, name: p.name, s: p.s, plan: p.plan, data: notes[p.id] ?? {} })),
+        subtitle, teamKey: field('team', 'key') || notes.team?.sugg?.key || teamKeySuggestion(),
+        players: (players.length ? players : view.players.slice(0, 8)).map((p) => {
+          // O que escreveste > sugestões do WhatsApp por aceitar > sugestões automáticas; altura/nacionalidade da FPB
+          const d = notes[p.id] ?? {}, sg = d.sugg
+          const plan = { ...p.plan, profile: sg?.profile.length ? sg.profile : p.plan.profile, defend: sg?.defend.length ? sg.defend : p.plan.defend, attack: sg?.attack.length ? sg.attack : p.plan.attack }
+          const merged = { ...d, pos: d.pos || p.auto.pos, height: d.height || p.auto.height, nat: d.nat || p.auto.nat, key: d.key || sg?.key || '' }
+          return { number: p.number, name: p.name, s: p.s, plan, data: merged }
+        }),
       })
       const r = await shareOrDownload(blob, `Scouting_${team.short_name || team.name}_${lang.toUpperCase()}.pptx`, `Scouting ${team.name}`,
         'application/vnd.openxmlformats-officedocument.presentationml.presentation')
@@ -311,7 +357,7 @@ export default function Scouting() {
           <NoteBox value={note('team')} onChange={(v) => setNote('team', v)} placeholder={L.teamNotesPh} />
           <details className="scout-ppt no-export no-print">
             <summary>PowerPoint · mensagem-chave da equipa (faixa vermelha do "us vs them")</summary>
-            <SuggestField value={field('team', 'key')} suggestion={teamKeySuggestion()} onChange={(v) => setField('team', 'key', v)} single />
+            <SuggestField value={field('team', 'key')} suggestion={notes.team?.sugg?.key || teamKeySuggestion()} onChange={(v) => setField('team', 'key', v)} single />
           </details>
 
           {/* Jogos e jogadores: no ecrã e no PDF, mas fora da imagem partilhada */}
@@ -371,7 +417,8 @@ export default function Scouting() {
                   </ul>
                 )}
                 <NoteBox value={note(p.id)} onChange={(v) => setNote(p.id, v)} placeholder={L.playerNotesPh} />
-                <PptFields plan={p.plan} get={(k) => field(p.id, k)} set={(k, v) => setField(p.id, k, v)} />
+                <PptFields plan={p.plan} auto={p.auto} data={notes[p.id] ?? {}} get={(k) => field(p.id, k)} set={(k, v) => setField(p.id, k, v)}
+                  onAccept={() => acceptSugg(p.id)} onDiscard={() => discardSugg(p.id)} />
                 <div className="scout-links small no-export no-print">
                   <a href={`https://www.google.com/search?q=${encodeURIComponent(`"${p.name}" site:eurobasket.com`)}`} target="_blank" rel="noreferrer">Eurobasket</a>
                   <a href={`https://www.google.com/search?q=${encodeURIComponent(`"${p.name}" site:basketball.realgm.com`)}`} target="_blank" rel="noreferrer">RealGM</a>
@@ -389,15 +436,36 @@ export default function Scouting() {
 }
 
 // Campos do slide do jogador no PowerPoint. Vazio = vai a sugestão automática (o texto cinzento); "Editar sugestão" copia-a para o campo.
-function PptFields({ plan, get, set }: { plan: Plan; get: (k: keyof NoteData) => string; set: (k: keyof NoteData, v: string) => void }) {
+function PptFields({ plan, auto, data, get, set, onAccept, onDiscard }: {
+  plan: Plan; auto: { pos: string; height: string; nat: string }; data: NoteData
+  get: (k: TextField) => string; set: (k: TextField, v: string) => void; onAccept: () => void; onDiscard: () => void
+}) {
   const filled = (['pos', 'height', 'nat', 'profile', 'defend', 'attack', 'key'] as const).filter((k) => get(k).trim()).length
+  const sg = data.sugg
+  const fmtAt = (iso?: string) => (iso ? new Date(iso).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')
   return (
-    <details className="scout-ppt no-export no-print">
-      <summary>PowerPoint · perfil, como defender, como atacar{filled ? ` (${filled} campos teus)` : ''}</summary>
+    <details className="scout-ppt no-export no-print" open={!!sg || undefined}>
+      <summary>PowerPoint · perfil, como defender, como atacar{filled ? ` (${filled} campos teus)` : ''}{sg ? ' · 💡 sugestões por aceitar' : ''}</summary>
+      {sg && (
+        <div className="scout-sugg">
+          <div className="small"><b>💡 Sugestões do sistema</b>{sg.from ? <> — a partir de <i>"{sg.from}"</i></> : null}</div>
+          {sg.conflict && <div className="small">⚠️ {sg.conflict}</div>}
+          <ul className="small">
+            {sg.profile.map((x) => <li key={'p' + x}>Profile: {x}</li>)}
+            {sg.defend.map((x) => <li key={'d' + x}>Defend: {x}</li>)}
+            {sg.attack.map((x) => <li key={'a' + x}>Attack: {x}</li>)}
+            {sg.key?.trim() && <li>Key: {sg.key}</li>}
+          </ul>
+          <div className="row">
+            <button type="button" className="primary small-btn" onClick={onAccept}>Aceitar</button>
+            <button type="button" className="ghost small-btn" onClick={onDiscard}>Descartar</button>
+          </div>
+        </div>
+      )}
       <div className="ppt-meta">
-        <input value={get('pos')} onChange={(e) => set('pos', e.target.value)} placeholder="Posição (ex: PG)" />
-        <input value={get('height')} onChange={(e) => set('height', e.target.value)} placeholder="Altura (ex: 1.91 m / 6'3&quot;)" />
-        <input value={get('nat')} onChange={(e) => set('nat', e.target.value)} placeholder="Nacionalidade" />
+        <input value={get('pos')} onChange={(e) => set('pos', e.target.value)} placeholder={`Posição: ${auto.pos} (estimativa)`} title="A FPB não publica a posição: a sugestão é estimada pelos números e pela altura" />
+        <input value={get('height')} onChange={(e) => set('height', e.target.value)} placeholder={auto.height || "Altura (ex: 1.91 m / 6'3\")"} title="Altura da FPB (vazio = usa esta)" />
+        <input value={get('nat')} onChange={(e) => set('nat', e.target.value)} placeholder={auto.nat || 'Nacionalidade'} title="Nacionalidade da FPB (vazio = usa esta)" />
       </div>
       <label className="small">Player profile</label>
       <SuggestField value={get('profile')} suggestion={plan.profile.join('\n')} onChange={(v) => set('profile', v)} />
@@ -408,6 +476,12 @@ function PptFields({ plan, get, set }: { plan: Plan; get: (k: keyof NoteData) =>
       <label className="small">Mensagem-chave (faixa vermelha)</label>
       <SuggestField value={get('key')} suggestion={plan.key} onChange={(v) => set('key', v)} single />
       <p className="small muted">Um ponto por linha. Campo vazio = vai a sugestão (texto cinzento). Estatística-chave no slide: {plan.keyStat.value} {plan.keyStat.label}.</p>
+      {!!data.wa?.length && (
+        <div className="small muted scout-wa">
+          📱 Pelo WhatsApp:
+          <ul>{data.wa.slice().reverse().map((w) => <li key={w.at}>{fmtAt(w.at)} — "{w.said}"</li>)}</ul>
+        </div>
+      )}
     </details>
   )
 }
