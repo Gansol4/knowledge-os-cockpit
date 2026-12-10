@@ -78,7 +78,7 @@ export default function GpsProfile({ personId, open }: { personId: string; open?
       <AlertList alerts={alerts} />
       <p className="muted small">
         Últimos 7 dias até {dm(lastDay)} (última sessão). O rácio compara a carga desses 7 dias com a média dos 4 blocos de 7 dias
-        anteriores: acima de 1,3 é uma subida brusca, acima de 1,5 muito brusca.
+        anteriores com 2 ou mais sessões (menos é tratado como falta de dados): acima de 1,3 é uma subida brusca, acima de 1,5 muito brusca.
       </p>
       <div className="tiles">
         <Tile label="Carga (AAL)" value={G.fmtNum(r7.aal)} note={ratioNote(r7.ratio)} />

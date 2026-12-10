@@ -81,7 +81,7 @@ function Team({ athletes, onOpen }: { athletes: Athlete[]; onOpen: (id: string) 
       {all.length ? <AlertList alerts={all} /> : <p className="muted small">Sem alertas na última sessão de cada atleta.</p>}
       <h3>Atletas</h3>
       <p className="muted small">
-        Últimos 7 dias até à última sessão de cada atleta. Rácio = carga desses 7 dias ÷ média dos 4 blocos de 7 dias anteriores (acima de 1,3
+        Últimos 7 dias até à última sessão de cada atleta. Rácio = carga desses 7 dias ÷ média dos 4 blocos de 7 dias anteriores com 2 ou mais sessões (acima de 1,3
         é uma subida brusca). Toca num atleta para ver o perfil.
       </p>
       <div className="table-wrap">

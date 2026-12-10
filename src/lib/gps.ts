@@ -92,7 +92,7 @@ export async function loadAlerts(personId?: string): Promise<GpsAlert[]> {
   return ((data ?? []) as GpsAlert[]).sort((a, b) => Number(b.level === 'red') - Number(a.level === 'red'))
 }
 
-// Últimos 7 dias até ao dia d vs média dos 4 blocos de 7 dias anteriores com dados (igual aos alertas)
+// Últimos 7 dias até ao dia d vs média dos 4 blocos de 7 dias anteriores com 2 ou mais sessões (igual aos alertas)
 export function rolling(sessions: GpsSession[], d: string) {
   const diff = (x: string) => Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(x + 'T12:00:00Z')) / 86_400_000)
   const acute = sessions.filter((s) => diff(s.session_date) >= 0 && diff(s.session_date) < 7)
@@ -101,7 +101,7 @@ export function rolling(sessions: GpsSession[], d: string) {
     const k = Math.floor(diff(s.session_date) / 7)
     if (k >= 1 && k <= 4) blocks.set(k, [...(blocks.get(k) ?? []), s])
   }
-  const b = [...blocks.values()]
+  const b = [...blocks.values()].filter((x) => x.length >= 2) // menos de 2 sessões = falta de dados, não conta
   const chron = b.length >= 2 ? b.reduce((t, x) => t + sum(x, 'aal'), 0) / b.length : null
   const chronJ = b.length >= 2 ? b.reduce((t, x) => t + sum(x, 'jumps'), 0) / b.length : null
   const aal = sum(acute, 'aal')
@@ -167,10 +167,10 @@ export function buildWeeks(sessions: GpsSession[], marks: HealthMark[]): Week[] 
       marks: marks.filter((m) => mondayOf(m.day) === w),
     })
   }
-  // Rácio: semana ÷ média das 4 semanas anteriores com dados (semanas sem dados = falta de registo, não descanso)
+  // Rácio: semana ÷ média das 4 semanas anteriores com 2 ou mais sessões (menos = falta de registo, não descanso)
   weeks.forEach((wk, i) => {
     if (!wk.sessions.length) return
-    const prev = weeks.slice(0, i).filter((x) => x.sessions.length).slice(-4)
+    const prev = weeks.slice(0, i).filter((x) => x.sessions.length >= 2).slice(-4)
     if (prev.length < 2) return
     const ca = prev.reduce((s, x) => s + x.aal, 0) / prev.length
     const cj = prev.reduce((s, x) => s + x.jumps, 0) / prev.length
