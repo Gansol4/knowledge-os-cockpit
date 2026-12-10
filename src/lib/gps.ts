@@ -1,0 +1,155 @@
+// Carga externa (GPS Kinexon) de um atleta: sessões (tabela gps_sessions, migration 045), semanas, rácio de carga
+// e queixas de saúde do mesmo atleta para pôr no tempo.
+import { supabase } from './supabase'
+
+export type GpsSession = {
+  id: string
+  started_at: string
+  session_date: string
+  kind: 'training' | 'game'
+  md: string | null
+  activity: string
+  opponent: string | null
+  minutes: number | null
+  distance: number | null
+  dist_per_min: number | null
+  hsr: number | null
+  vhsr: number | null
+  jumps: number | null
+  sprints: number | null
+  acc_hi: number | null
+  decelerations: number | null
+  aal: number | null
+  max_speed: number | null
+}
+
+export type HealthMark = { id: string; title: string; day: string; status: string }
+
+export type Week = {
+  start: string // segunda-feira (AAAA-MM-DD)
+  sessions: GpsSession[]
+  games: number
+  aal: number
+  jumps: number
+  distance: number
+  hsr: number
+  ratioAal: number | null // carga da semana ÷ média das 4 semanas anteriores com dados
+  ratioJumps: number | null
+  marks: HealthMark[]
+}
+
+const COLS = 'id, started_at, session_date, kind, md, activity, opponent, minutes, distance, dist_per_min, hsr, vhsr, jumps, sprints, acc_hi, decelerations, aal, max_speed'
+
+// null quando a tabela ainda não existe (migration por correr) ou não há dados
+export async function loadGps(personId: string): Promise<GpsSession[] | null> {
+  const { data, error } = await supabase.from('gps_sessions').select(COLS).eq('person_id', personId).order('started_at')
+  if (error) return null
+  return (data ?? []).map((s: any) => {
+    const o = { ...s }
+    for (const k of ['minutes', 'distance', 'dist_per_min', 'hsr', 'vhsr', 'aal', 'max_speed']) o[k] = o[k] == null ? null : Number(o[k])
+    return o as GpsSession
+  })
+}
+
+// Queixas/saúde do atleta (categoria Saúde, ou título com queixa/dor/lesão)
+export async function loadHealthMarks(personId: string): Promise<HealthMark[]> {
+  const { data } = await supabase
+    .from('item_people')
+    .select('items ( id, title, category, status, created_at, classification_status )')
+    .eq('person_id', personId)
+  return ((data ?? []) as any[])
+    .map((x) => x.items)
+    .filter((i) => i && i.classification_status !== 'Ignored' && (i.category === 'Saúde' || /queix|\bdor\b|dores|les[aã]o|lesion/i.test(i.title)))
+    .filter((i) => !/^(controlar|falar|confirmar)\b/i.test(i.title)) // tarefas sobre a carga não são queixas
+    .map((i) => ({ id: i.id, title: i.title, status: i.status, day: lisbonDay(i.created_at) }))
+    .sort((a, b) => a.day.localeCompare(b.day))
+}
+
+const lisbonDay = (iso: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon' }).format(new Date(iso))
+
+export function mondayOf(day: string): string {
+  const d = new Date(day + 'T12:00:00Z')
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7))
+  return d.toISOString().slice(0, 10)
+}
+
+const addDays = (day: string, n: number) => {
+  const d = new Date(day + 'T12:00:00Z')
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+const sum = (a: GpsSession[], k: keyof GpsSession) => a.reduce((s, x) => s + (Number(x[k]) || 0), 0)
+
+// Semanas seguidas (segunda a domingo) do primeiro dado até à semana da última sessão; semanas sem dados ficam vazias
+export function buildWeeks(sessions: GpsSession[], marks: HealthMark[]): Week[] {
+  if (!sessions.length) return []
+  const first = mondayOf(sessions[0].session_date)
+  const last = mondayOf(sessions[sessions.length - 1].session_date)
+  const weeks: Week[] = []
+  for (let w = first; w <= last; w = addDays(w, 7)) {
+    const ss = sessions.filter((s) => mondayOf(s.session_date) === w)
+    weeks.push({
+      start: w,
+      sessions: ss,
+      games: ss.filter((s) => s.kind === 'game').length,
+      aal: Math.round(sum(ss, 'aal')),
+      jumps: sum(ss, 'jumps'),
+      distance: sum(ss, 'distance'),
+      hsr: sum(ss, 'hsr'),
+      ratioAal: null,
+      ratioJumps: null,
+      marks: marks.filter((m) => mondayOf(m.day) === w),
+    })
+  }
+  // Rácio: semana ÷ média das 4 semanas anteriores com dados (semanas sem dados = falta de registo, não descanso)
+  weeks.forEach((wk, i) => {
+    if (!wk.sessions.length) return
+    const prev = weeks.slice(0, i).filter((x) => x.sessions.length).slice(-4)
+    if (prev.length < 2) return
+    const ca = prev.reduce((s, x) => s + x.aal, 0) / prev.length
+    const cj = prev.reduce((s, x) => s + x.jumps, 0) / prev.length
+    wk.ratioAal = ca ? wk.aal / ca : null
+    wk.ratioJumps = cj ? wk.jumps / cj : null
+  })
+  return weeks
+}
+
+export type RatioLevel = { cls: string; label: string }
+export function ratioLevel(r: number | null): RatioLevel {
+  if (r == null) return { cls: 'neutral', label: 'Sem base' }
+  if (r < 0.8) return { cls: 'low', label: 'Abaixo do habitual' }
+  if (r <= 1.3) return { cls: 'ok', label: 'Normal' }
+  if (r <= 1.5) return { cls: 'high', label: 'Subida brusca' }
+  return { cls: 'very-high', label: 'Subida muito brusca' }
+}
+
+// Métricas para as tabelas (todas as que existem na exportação)
+export const METRICS: { key: keyof GpsSession; label: string; dec?: number }[] = [
+  { key: 'minutes', label: 'Minutos' },
+  { key: 'distance', label: 'Distância (m)' },
+  { key: 'dist_per_min', label: 'm/min' },
+  { key: 'hsr', label: '> 18 km/h (m)' },
+  { key: 'vhsr', label: '> 21 km/h (m)' },
+  { key: 'jumps', label: 'Saltos' },
+  { key: 'sprints', label: 'Sprints' },
+  { key: 'acc_hi', label: 'Acelerações > 3 m/s²' },
+  { key: 'decelerations', label: 'Travagens' },
+  { key: 'aal', label: 'Carga (AAL)' },
+]
+
+export function avg(a: GpsSession[], k: keyof GpsSession): number | null {
+  const v = a.map((x) => x[k]).filter((x): x is number => typeof x === 'number')
+  return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null
+}
+
+// Ordem dos dias de jogo: MD-5 … MD-1, MD (treino no dia do jogo), MD+1, MD+2, sem etiqueta
+export function mdOrder(md: string | null): number {
+  if (!md) return 99
+  if (md === 'MD') return 0
+  const n = Number(md.slice(2))
+  return n < 0 ? n : 10 + n
+}
+
+export const fmtNum = (v: number | null, dec = 0) =>
+  v == null ? '–' : v.toLocaleString('pt-PT', { minimumFractionDigits: dec, maximumFractionDigits: dec })

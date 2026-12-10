@@ -1,0 +1,267 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import * as G from '../lib/gps'
+
+// Carga externa (GPS) na ficha do atleta: semana mais recente, carga e saltos por semana com as queixas no tempo,
+// treino vs jogo, perfil por dia de jogo e última sessão comparada com a média dele.
+const fmtDay = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit' })
+const dm = (day: string) => fmtDay.format(new Date(day + 'T12:00:00'))
+
+export default function GpsProfile({ personId }: { personId: string }) {
+  const [sessions, setSessions] = useState<G.GpsSession[] | null>(null)
+  const [marks, setMarks] = useState<G.HealthMark[]>([])
+  const [hover, setHover] = useState<number | null>(null)
+
+  useEffect(() => {
+    G.loadGps(personId).then(setSessions)
+    G.loadHealthMarks(personId).then(setMarks).catch(() => setMarks([]))
+  }, [personId])
+
+  const weeks = useMemo(() => G.buildWeeks(sessions ?? [], marks), [sessions, marks])
+  if (!sessions || sessions.length === 0) return null
+
+  const lastWeek = [...weeks].reverse().find((w) => w.sessions.length)!
+  const lvl = G.ratioLevel(lastWeek.ratioAal)
+  const games = sessions.filter((s) => s.kind === 'game')
+  const trainings = sessions.filter((s) => s.kind === 'training')
+  const h = hover != null ? weeks[hover] : null
+
+  return (
+    <details className="links gps">
+      <summary>
+        <span className="links-label">📡 Carga externa (GPS) · {sessions.length} sessões</span>{' '}
+        <span className={`lvl lvl-${lvl.cls}`}>semana de {dm(lastWeek.start)}: {lvl.label}{lastWeek.ratioAal != null ? ` (${G.fmtNum(lastWeek.ratioAal, 2)})` : ''}</span>
+      </summary>
+
+      <p className="muted small">
+        Semana de {dm(lastWeek.start)} (última com dados; última sessão {dm(sessions[sessions.length - 1].session_date)}).
+        O rácio compara a carga da semana com a média das 4 semanas anteriores: acima de 1,3 é uma subida brusca.
+      </p>
+      <div className="tiles">
+        <Tile label="Carga (AAL)" value={G.fmtNum(lastWeek.aal)} note={ratioNote(lastWeek.ratioAal)} />
+        <Tile label="Saltos" value={G.fmtNum(lastWeek.jumps)} note={ratioNote(lastWeek.ratioJumps)} />
+        <Tile label="Sessões" value={String(lastWeek.sessions.length)} note={lastWeek.games ? `${lastWeek.games} jogo(s)` : 'sem jogos'} />
+        <div className="tile">
+          <span className="tile-label">Rácio de carga</span>
+          <span className="tile-value">{G.fmtNum(lastWeek.ratioAal, 2)}</span>
+          <span className={`lvl lvl-${lvl.cls}`}>{lvl.label}</span>
+        </div>
+      </div>
+
+      <div className="legend small">
+        <span className="legend-item"><span className="swatch s1" /> Semana normal</span>
+        <span className="legend-item"><span className="swatch s2" /> Subida brusca (rácio &gt; 1,3)</span>
+        <span className="legend-item"><span className="swatch mark" /> Queixa registada</span>
+      </div>
+      <WeekBars title="Carga (AAL) por semana" weeks={weeks} value={(w) => w.aal} ratio={(w) => w.ratioAal} hover={hover} setHover={setHover} />
+      <WeekBars title="Saltos por semana" weeks={weeks} value={(w) => w.jumps} ratio={(w) => w.ratioJumps} hover={hover} setHover={setHover} />
+      <div className="tooltip small gps-tip">
+        {h ? (
+          <>
+            <b>Semana de {dm(h.start)}</b>
+            {h.sessions.length === 0 ? (
+              <span className="muted"> · sem dados</span>
+            ) : (
+              <>
+                {' '}· {h.sessions.length} sessões{h.games ? ` (${h.games} jogo${h.games > 1 ? 's' : ''})` : ''} · carga {G.fmtNum(h.aal)}
+                {h.ratioAal != null && ` (rácio ${G.fmtNum(h.ratioAal, 2)})`} · {G.fmtNum(h.jumps)} saltos
+                {h.ratioJumps != null && ` (rácio ${G.fmtNum(h.ratioJumps, 2)})`} · {G.fmtNum(h.distance)} m · {G.fmtNum(h.hsr)} m &gt; 18 km/h
+              </>
+            )}
+            {h.marks.map((m) => (
+              <div key={m.id}>⚕️ {dm(m.day)} · {m.title}</div>
+            ))}
+          </>
+        ) : (
+          <span className="muted">Passa o rato ou o dedo por uma semana para ver o detalhe.</span>
+        )}
+      </div>
+
+      <h4>Treino vs jogo (média por sessão)</h4>
+      <div className="table-wrap">
+        <table className="data gps-table">
+          <thead>
+            <tr><th /><th className="num">Treino ({trainings.length})</th><th className="num">Jogo ({games.length})</th></tr>
+          </thead>
+          <tbody>
+            {G.METRICS.map((m) => (
+              <tr key={m.key}>
+                <td>{m.label}</td>
+                <td className="num">{G.fmtNum(G.avg(trainings, m.key))}</td>
+                <td className="num">{G.fmtNum(G.avg(games, m.key))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <MdTable trainings={trainings} />
+      <LastSession sessions={sessions} />
+    </details>
+  )
+}
+
+function ratioNote(r: number | null) {
+  return r == null ? 'sem base de comparação' : `rácio ${G.fmtNum(r, 2)} · ${G.ratioLevel(r).label.toLowerCase()}`
+}
+
+function Tile({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="tile">
+      <span className="tile-label">{label}</span>
+      <span className="tile-value">{value}</span>
+      <span className="muted small">{note}</span>
+    </div>
+  )
+}
+
+const W = 640
+const H = 150
+const M = { top: 14, right: 8, bottom: 22, left: 44 }
+
+function niceMax(v: number) {
+  if (v <= 0) return 1
+  const p = 10 ** Math.floor(Math.log10(v))
+  return [1, 2, 2.5, 5, 10].map((k) => k * p).find((x) => x >= v)!
+}
+
+function WeekBars(props: {
+  title: string
+  weeks: G.Week[]
+  value: (w: G.Week) => number
+  ratio: (w: G.Week) => number | null
+  hover: number | null
+  setHover: (i: number | null) => void
+}) {
+  const { title, weeks, value, ratio, hover, setHover } = props
+  const ref = useRef<SVGSVGElement>(null)
+  const n = weeks.length
+  const iw = W - M.left - M.right
+  const ih = H - M.top - M.bottom
+  const band = iw / n
+  const bw = Math.max(3, Math.min(28, band - 2))
+  const max = niceMax(Math.max(...weeks.map(value)))
+  const y = (v: number) => M.top + ih - (v / max) * ih
+  const xc = (i: number) => M.left + band * i + band / 2
+  const every = Math.max(1, Math.ceil(n / 6))
+
+  function onMove(e: React.PointerEvent<SVGSVGElement>) {
+    const r = ref.current?.getBoundingClientRect()
+    if (!r) return
+    const px = ((e.clientX - r.left) / r.width) * W
+    setHover(Math.max(0, Math.min(n - 1, Math.floor((px - M.left) / band))))
+  }
+
+  return (
+    <div className="chart">
+      <div className="small chart-title">{title}</div>
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+        {[0, max / 2, max].map((v) => (
+          <g key={v}>
+            <line className="grid" x1={M.left} x2={W - M.right} y1={y(v)} y2={y(v)} />
+            <text className="axis" x={M.left - 6} y={y(v) + 4} textAnchor="end">{G.fmtNum(v)}</text>
+          </g>
+        ))}
+        {hover != null && <rect className="hover-band" x={M.left + band * hover} y={M.top} width={band} height={ih} />}
+        {weeks.map((w, i) => {
+          const v = value(w)
+          if (!w.sessions.length || v <= 0) return null
+          const top = y(v)
+          const x0 = xc(i) - bw / 2
+          const r = Math.min(4, bw / 2, M.top + ih - top)
+          const d = `M${x0},${M.top + ih}V${top + r}Q${x0},${top} ${x0 + r},${top}H${x0 + bw - r}Q${x0 + bw},${top} ${x0 + bw},${top + r}V${M.top + ih}Z`
+          return <path key={w.start} d={d} className={(ratio(w) ?? 0) > 1.3 ? 'bar bar-high' : 'bar'} />
+        })}
+        {weeks.map((w, i) =>
+          w.marks.length ? (
+            <g key={'m' + w.start} className="mark">
+              <line x1={xc(i)} x2={xc(i)} y1={M.top - 6} y2={M.top + ih} />
+              <circle cx={xc(i)} cy={M.top - 6} r={4} />
+            </g>
+          ) : null,
+        )}
+        {weeks.map((w, i) =>
+          i % every === 0 || i === n - 1 ? (
+            <text key={'x' + w.start} className="axis" x={xc(i)} y={H - 6} textAnchor="middle">{dm(w.start)}</text>
+          ) : null,
+        )}
+      </svg>
+    </div>
+  )
+}
+
+function MdTable({ trainings }: { trainings: G.GpsSession[] }) {
+  const groups = new Map<string, G.GpsSession[]>()
+  for (const s of trainings) {
+    const k = s.md ?? ''
+    groups.set(k, [...(groups.get(k) ?? []), s])
+  }
+  const rows = [...groups.entries()].sort((a, b) => G.mdOrder(a[0] || null) - G.mdOrder(b[0] || null))
+  const cols: { key: keyof G.GpsSession; label: string }[] = [
+    { key: 'minutes', label: 'Min' },
+    { key: 'distance', label: 'Dist. (m)' },
+    { key: 'hsr', label: '> 18 km/h' },
+    { key: 'jumps', label: 'Saltos' },
+    { key: 'aal', label: 'Carga' },
+  ]
+  return (
+    <>
+      <h4>Treinos por dia de jogo (média)</h4>
+      <div className="table-wrap">
+        <table className="data gps-table">
+          <thead>
+            <tr><th>Dia</th><th className="num">Sessões</th>{cols.map((c) => <th key={c.key} className="num">{c.label}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.map(([md, ss]) => (
+              <tr key={md || 'none'}>
+                <td>{md === 'MD' ? 'MD (treino no dia do jogo)' : md || 'Sem etiqueta (pré-época…)'}</td>
+                <td className="num">{ss.length}</td>
+                {cols.map((c) => <td key={c.key} className="num">{G.fmtNum(G.avg(ss, c.key))}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )
+}
+
+function LastSession({ sessions }: { sessions: G.GpsSession[] }) {
+  const last = sessions[sessions.length - 1]
+  // Compara com as sessões do mesmo tipo; nos treinos, com o mesmo dia de jogo se houver pelo menos 3
+  const same = sessions.filter((s) => s.kind === last.kind && s.id !== last.id)
+  const sameMd = same.filter((s) => s.md === last.md)
+  const base = last.kind === 'training' && last.md && sameMd.length >= 3 ? sameMd : same
+  const baseLabel = base === sameMd ? `treinos ${last.md}` : last.kind === 'game' ? 'jogos' : 'treinos'
+  return (
+    <>
+      <h4>
+        Última sessão: {dm(last.session_date)} · {last.kind === 'game' ? `jogo vs ${last.opponent ?? last.activity}` : `${last.activity}${last.md ? ` (${last.md})` : ''}`}
+      </h4>
+      <div className="table-wrap">
+        <table className="data gps-table">
+          <thead>
+            <tr><th /><th className="num">Sessão</th><th className="num">Média ({baseLabel}, {base.length})</th><th className="num">Diferença</th></tr>
+          </thead>
+          <tbody>
+            {G.METRICS.map((m) => {
+              const v = last[m.key] as number | null
+              const a = G.avg(base, m.key)
+              const d = v != null && a ? (v - a) / a : null
+              const big = d != null && Math.abs(d) >= 0.25
+              return (
+                <tr key={m.key} className={big ? 'gps-big' : ''}>
+                  <td>{m.label}</td>
+                  <td className="num">{G.fmtNum(v)}</td>
+                  <td className="num">{G.fmtNum(a)}</td>
+                  <td className="num">{d == null ? '–' : `${d > 0 ? '▲ +' : d < 0 ? '▼ ' : ''}${G.fmtNum(d * 100)}%`}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">A negrito: diferenças de 25% ou mais face à média.</p>
+    </>
+  )
+}

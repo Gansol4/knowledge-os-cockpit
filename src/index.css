@@ -315,3 +315,22 @@ td.up, td.down { color: var(--text); }
 /* Monitorização (Revisão / Itens) */
 .monitor-synth { white-space: pre-wrap; font-size: 14px; line-height: 1.45; }
 .monitor-start select { max-width: 100%; }
+
+/* Carga externa (GPS) na ficha do atleta */
+.gps summary { cursor: pointer; list-style: revert; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.gps[open] summary { margin-bottom: 8px; }
+.gps h4 { font-size: 0.95rem; margin: 14px 0 6px; }
+.gps .chart-title { color: var(--muted); margin: 6px 0 2px; }
+.chart .bar { fill: var(--s1); } .chart .bar-high { fill: var(--s2); }
+.chart .hover-band { fill: var(--grid); }
+.chart .mark line { stroke: var(--flag-red); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.chart .mark circle { fill: var(--flag-red); stroke: var(--card); stroke-width: 2; }
+.swatch.mark { background: var(--flag-red); }
+.lvl { font-size: 0.8rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); width: fit-content; }
+.lvl-ok { color: var(--flag-green); border-color: var(--flag-green); }
+.lvl-high { color: var(--flag-yellow); border-color: var(--flag-yellow); }
+.lvl-very-high { color: var(--flag-red); border-color: var(--flag-red); }
+.lvl-low, .lvl-neutral { color: var(--muted); }
+.gps-tip { min-height: 2.2em; }
+.gps-table td, .gps-table th { white-space: nowrap; }
+.gps-table tr.gps-big td { font-weight: 700; }

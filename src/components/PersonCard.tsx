@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import * as P from '../lib/people'
 import { resolvePersonMentions } from '../lib/actions'
 import { fmtDate, fmtEvent } from '../lib/format'
+import GpsProfile from './GpsProfile'
 import { ITEM_STATUSES, ITEM_TYPES, PERSON_TYPES, type Refs } from '../lib/types'
 
 type Props = { person: P.PersonRow; refs: Refs; onChanged: () => void }
@@ -201,6 +202,9 @@ export default function PersonCard({ person, refs, onChanged }: Props) {
           </label>
         </div>
       )}
+
+      {/* Carga externa (GPS), só aparece se houver sessões */}
+      {isAthlete && <GpsProfile personId={person.id} />}
 
       {error && <p className="error">{error}</p>}
       <footer className="row actions">
