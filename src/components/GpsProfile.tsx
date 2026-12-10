@@ -131,11 +131,11 @@ export default function GpsProfile({ personId, open }: { personId: string; open?
             <tr><th /><th className="num">Treino ({trainings.length})</th><th className="num">Jogo ({games.length})</th></tr>
           </thead>
           <tbody>
-            {G.METRICS.map((m) => (
+            {G.METRICS.filter((m) => sessions.some((s) => s[m.key] != null)).map((m) => (
               <tr key={m.key}>
                 <td>{m.label}</td>
-                <td className="num">{G.fmtNum(G.avg(trainings, m.key))}</td>
-                <td className="num">{G.fmtNum(G.avg(games, m.key))}</td>
+                <td className="num">{G.fmtNum(G.avg(trainings, m.key), m.dec)}</td>
+                <td className="num">{G.fmtNum(G.avg(games, m.key), m.dec)}</td>
               </tr>
             ))}
           </tbody>
@@ -294,7 +294,7 @@ function LastSession({ sessions }: { sessions: G.GpsSession[] }) {
             <tr><th /><th className="num">Sessão</th><th className="num">Média ({baseLabel}, {base.length})</th><th className="num">Diferença</th></tr>
           </thead>
           <tbody>
-            {G.METRICS.map((m) => {
+            {G.METRICS.filter((m) => last[m.key] != null).map((m) => {
               const v = last[m.key] as number | null
               const a = G.avg(base, m.key)
               const d = v != null && a ? (v - a) / a : null
@@ -302,8 +302,8 @@ function LastSession({ sessions }: { sessions: G.GpsSession[] }) {
               return (
                 <tr key={m.key} className={big ? 'gps-big' : ''}>
                   <td>{m.label}</td>
-                  <td className="num">{G.fmtNum(v)}</td>
-                  <td className="num">{G.fmtNum(a)}</td>
+                  <td className="num">{G.fmtNum(v, m.dec)}</td>
+                  <td className="num">{G.fmtNum(a, m.dec)}</td>
                   <td className="num">{d == null ? '–' : `${d > 0 ? '▲ +' : d < 0 ? '▼ ' : ''}${G.fmtNum(d * 100)}%`}</td>
                 </tr>
               )

@@ -126,15 +126,20 @@ function Session({ sessions, onOpen }: { sessions: G.TeamSession[]; onOpen: (id:
   const [day, setDay] = useState(days[0])
   const rows = sessions.filter((s) => s.session_date === day).sort((a, b) => a.activity.localeCompare(b.activity) || (b.aal ?? 0) - (a.aal ?? 0))
   const groups = [...new Set(rows.map((s) => s.activity))]
-  const cols: { key: keyof G.GpsSession; label: string; dec?: number }[] = [
+  const allCols: { key: keyof G.GpsSession; label: string; dec?: number }[] = [
     { key: 'minutes', label: 'Min' },
     { key: 'distance', label: 'Dist. (m)' },
+    { key: 'max_speed', label: 'V. máx', dec: 1 },
     { key: 'hsr', label: '> 18 km/h' },
     { key: 'jumps', label: 'Saltos' },
     { key: 'acc_hi', label: 'Acel. > 3' },
     { key: 'decelerations', label: 'Travagens' },
+    { key: 'decels_hi', label: 'Trav. intensas' },
+    { key: 'sprints_hi', label: 'Sprints intensos' },
     { key: 'aal', label: 'Carga' },
   ]
+  // só as colunas com valores neste dia (a exportação e o print não têm as mesmas métricas)
+  const cols = allCols.filter((c) => rows.some((r) => r[c.key] != null))
   return (
     <>
       <div className="row filters">
@@ -169,14 +174,14 @@ function Session({ sessions, onOpen }: { sessions: G.TeamSession[]; onOpen: (id:
                       <td><b>{s.person_name}</b></td>
                       <td><ColorChip color={s.color} full /></td>
                       <td className="num">{s.intensity_pct != null ? `${G.fmtNum(s.intensity_pct)}%` : '–'}</td>
-                      {cols.map((c) => <td key={c.key} className="num">{G.fmtNum(s[c.key] as number | null)}</td>)}
+                      {cols.map((c) => <td key={c.key} className="num">{G.fmtNum(s[c.key] as number | null, c.dec)}</td>)}
                     </tr>
                   ))}
                   {ss.length > 1 && (
                     <tr className="muted">
                       <td>Média</td><td />
                       <td className="num">{G.fmtNum(G.avg(ss, 'intensity_pct'))}%</td>
-                      {cols.map((c) => <td key={c.key} className="num">{G.fmtNum(G.avg(ss, c.key))}</td>)}
+                      {cols.map((c) => <td key={c.key} className="num">{G.fmtNum(G.avg(ss, c.key), c.dec)}</td>)}
                     </tr>
                   )}
                 </tbody>

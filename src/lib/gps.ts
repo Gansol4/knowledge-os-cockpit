@@ -21,6 +21,9 @@ export type GpsSession = {
   decelerations: number | null
   aal: number | null
   max_speed: number | null
+  sprints_hi: number | null // só no print diário (limiar mais alto)
+  decels_hi: number | null // só no print diário (limiar mais alto)
+  source: 'xlsx' | 'print'
   intensity_pct: number | null // % do ritmo do atleta em jogo (migration 046)
   color: SessionColor | null
 }
@@ -54,7 +57,7 @@ export type Week = {
 }
 
 const COLS_046 = ', intensity_pct, color'
-const COLS = 'id, started_at, session_date, kind, md, activity, opponent, minutes, distance, dist_per_min, hsr, vhsr, jumps, sprints, acc_hi, decelerations, aal, max_speed'
+const COLS = 'id, started_at, session_date, kind, md, activity, opponent, minutes, distance, dist_per_min, hsr, vhsr, jumps, sprints, acc_hi, decelerations, aal, max_speed, sprints_hi, decels_hi, source'
 
 // null quando a tabela ainda não existe (migration por correr) ou não há dados
 export async function loadGps(personId: string): Promise<GpsSession[] | null> {
@@ -201,6 +204,9 @@ export const METRICS: { key: keyof GpsSession; label: string; dec?: number }[] =
   { key: 'acc_hi', label: 'Acelerações > 3 m/s²' },
   { key: 'decelerations', label: 'Travagens' },
   { key: 'aal', label: 'Carga (AAL)' },
+  { key: 'max_speed', label: 'Velocidade máx. (km/h)', dec: 1 },
+  { key: 'sprints_hi', label: 'Sprints intensos (print)' },
+  { key: 'decels_hi', label: 'Travagens intensas (print)' },
 ]
 
 export function avg(a: GpsSession[], k: keyof GpsSession): number | null {
