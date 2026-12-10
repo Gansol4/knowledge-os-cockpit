@@ -6,50 +6,98 @@ import * as G from '../lib/gps'
 const fmtDay = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit' })
 const dm = (day: string) => fmtDay.format(new Date(day + 'T12:00:00'))
 
-export default function GpsProfile({ personId }: { personId: string }) {
+// Etiqueta da cor do treino (sempre com texto, nunca só a cor)
+export function ColorChip({ color, full }: { color: G.SessionColor | null; full?: boolean }) {
+  if (!color) return <span className="qchip qchip-none" title="Sem classificação (sessão curta ou poucos treinos)">–</span>
+  const c = G.COLORS[color]
+  return (
+    <span className={`qchip qchip-${color}`} title={`${c.label}: ${c.desc}`}>
+      {full ? c.label : c.short}
+    </span>
+  )
+}
+
+export function ColorLegend() {
+  return (
+    <div className="legend small">
+      {(Object.keys(G.COLORS) as G.SessionColor[]).map((k) => (
+        <span key={k} className="legend-item"><ColorChip color={k} /><span>{G.COLORS[k].label}<span className="muted"> — {G.COLORS[k].desc}</span></span></span>
+      ))}
+    </div>
+  )
+}
+
+export function AlertList({ alerts }: { alerts: G.GpsAlert[] }) {
+  if (!alerts.length) return null
+  return (
+    <ul className="gps-alerts">
+      {alerts.map((a) => (
+        <li key={a.person_id + a.rule} className={`flag flag-${a.level}`}>
+          <span className="flag-tag">{a.level === 'red' ? '🔴 Alerta' : '🟡 Atenção'}</span>
+          <span>
+            {a.message}
+            {a.health && <span className="muted"> · ⚕️ {a.health}</span>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export default function GpsProfile({ personId, open }: { personId: string; open?: boolean }) {
   const [sessions, setSessions] = useState<G.GpsSession[] | null>(null)
   const [marks, setMarks] = useState<G.HealthMark[]>([])
+  const [alerts, setAlerts] = useState<G.GpsAlert[]>([])
   const [hover, setHover] = useState<number | null>(null)
 
   useEffect(() => {
+    setSessions(null)
     G.loadGps(personId).then(setSessions)
     G.loadHealthMarks(personId).then(setMarks).catch(() => setMarks([]))
+    G.loadAlerts(personId).then(setAlerts)
   }, [personId])
 
   const weeks = useMemo(() => G.buildWeeks(sessions ?? [], marks), [sessions, marks])
   if (!sessions || sessions.length === 0) return null
 
-  const lastWeek = [...weeks].reverse().find((w) => w.sessions.length)!
-  const lvl = G.ratioLevel(lastWeek.ratioAal)
+  const lastDay = sessions[sessions.length - 1].session_date
+  const r7 = G.rolling(sessions, lastDay)
+  const lvl = G.ratioLevel(r7.ratio)
   const games = sessions.filter((s) => s.kind === 'game')
   const trainings = sessions.filter((s) => s.kind === 'training')
   const h = hover != null ? weeks[hover] : null
 
   return (
-    <details className="links gps">
+    <details className="links gps" open={open}>
       <summary>
         <span className="links-label">📡 Carga externa (GPS) · {sessions.length} sessões</span>{' '}
-        <span className={`lvl lvl-${lvl.cls}`}>semana de {dm(lastWeek.start)}: {lvl.label}{lastWeek.ratioAal != null ? ` (${G.fmtNum(lastWeek.ratioAal, 2)})` : ''}</span>
+        <span className={`lvl lvl-${lvl.cls}`}>7 dias até {dm(lastDay)}: {lvl.label}{r7.ratio != null ? ` (${G.fmtNum(r7.ratio, 2)})` : ''}</span>
+        {alerts.length > 0 && <span className={`lvl lvl-${alerts[0].level === 'red' ? 'very-high' : 'high'}`}>{alerts.length} alerta{alerts.length > 1 ? 's' : ''}</span>}
       </summary>
 
+      <AlertList alerts={alerts} />
       <p className="muted small">
-        Semana de {dm(lastWeek.start)} (última com dados; última sessão {dm(sessions[sessions.length - 1].session_date)}).
-        O rácio compara a carga da semana com a média das 4 semanas anteriores: acima de 1,3 é uma subida brusca.
+        Últimos 7 dias até {dm(lastDay)} (última sessão). O rácio compara a carga desses 7 dias com a média dos 4 blocos de 7 dias
+        anteriores: acima de 1,3 é uma subida brusca, acima de 1,5 muito brusca.
       </p>
       <div className="tiles">
-        <Tile label="Carga (AAL)" value={G.fmtNum(lastWeek.aal)} note={ratioNote(lastWeek.ratioAal)} />
-        <Tile label="Saltos" value={G.fmtNum(lastWeek.jumps)} note={ratioNote(lastWeek.ratioJumps)} />
-        <Tile label="Sessões" value={String(lastWeek.sessions.length)} note={lastWeek.games ? `${lastWeek.games} jogo(s)` : 'sem jogos'} />
+        <Tile label="Carga (AAL)" value={G.fmtNum(r7.aal)} note={ratioNote(r7.ratio)} />
+        <Tile label="Saltos" value={G.fmtNum(r7.jumps)} note={ratioNote(r7.ratioJumps)} />
+        <Tile label="Sessões" value={String(r7.sessions.length)} note={r7.games ? `${r7.games} jogo(s)` : 'sem jogos'} />
         <div className="tile">
           <span className="tile-label">Rácio de carga</span>
-          <span className="tile-value">{G.fmtNum(lastWeek.ratioAal, 2)}</span>
+          <span className="tile-value">{G.fmtNum(r7.ratio, 2)}</span>
           <span className={`lvl lvl-${lvl.cls}`}>{lvl.label}</span>
         </div>
       </div>
 
+      <RecentSessions sessions={sessions} />
+
+      <h4>Por semana (segunda a domingo)</h4>
       <div className="legend small">
         <span className="legend-item"><span className="swatch s1" /> Semana normal</span>
-        <span className="legend-item"><span className="swatch s2" /> Subida brusca (rácio &gt; 1,3)</span>
+        <span className="legend-item"><span className="swatch warn" /> Subida brusca (rácio &gt; 1,3)</span>
+        <span className="legend-item"><span className="swatch bad" /> Muito brusca (&gt; 1,5)</span>
         <span className="legend-item"><span className="swatch mark" /> Queixa registada</span>
       </div>
       <WeekBars title="Carga (AAL) por semana" weeks={weeks} value={(w) => w.aal} ratio={(w) => w.ratioAal} hover={hover} setHover={setHover} />
@@ -169,7 +217,7 @@ function WeekBars(props: {
           const x0 = xc(i) - bw / 2
           const r = Math.min(4, bw / 2, M.top + ih - top)
           const d = `M${x0},${M.top + ih}V${top + r}Q${x0},${top} ${x0 + r},${top}H${x0 + bw - r}Q${x0 + bw},${top} ${x0 + bw},${top + r}V${M.top + ih}Z`
-          return <path key={w.start} d={d} className={(ratio(w) ?? 0) > 1.3 ? 'bar bar-high' : 'bar'} />
+          return <path key={w.start} d={d} className={(ratio(w) ?? 0) > 1.5 ? 'bar bar-red' : (ratio(w) ?? 0) > 1.3 ? 'bar bar-high' : 'bar'} />
         })}
         {weeks.map((w, i) =>
           w.marks.length ? (
@@ -236,7 +284,9 @@ function LastSession({ sessions }: { sessions: G.GpsSession[] }) {
   return (
     <>
       <h4>
-        Última sessão: {dm(last.session_date)} · {last.kind === 'game' ? `jogo vs ${last.opponent ?? last.activity}` : `${last.activity}${last.md ? ` (${last.md})` : ''}`}
+        Última sessão: {dm(last.session_date)} <ColorChip color={last.color} full />{' '}
+        {last.intensity_pct != null && <span className="muted small">{G.fmtNum(last.intensity_pct)}% do ritmo de jogo · </span>}
+        {last.kind === 'game' ? `jogo vs ${last.opponent ?? last.activity}` : `${last.activity}${last.md ? ` (${last.md})` : ''}`}
       </h4>
       <div className="table-wrap">
         <table className="data gps-table">
@@ -262,6 +312,51 @@ function LastSession({ sessions }: { sessions: G.GpsSession[] }) {
         </table>
       </div>
       <p className="muted small">A negrito: diferenças de 25% ou mais face à média.</p>
+    </>
+  )
+}
+
+// Últimas sessões: fila de cores (20) e tabela (10)
+function RecentSessions({ sessions }: { sessions: G.GpsSession[] }) {
+  const last = sessions.slice(-20)
+  const hasColors = sessions.some((s) => s.color && s.color !== 'game')
+  return (
+    <>
+      <h4>Últimas sessões</h4>
+      {hasColors ? (
+        <div className="qstrip" aria-label="Cor das últimas 20 sessões">
+          {last.map((s) => (
+            <span key={s.id} title={`${dm(s.session_date)} · ${s.kind === 'game' ? 'jogo' : s.md ?? s.activity}`}>
+              <ColorChip color={s.color} />
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="muted small">As cores dos treinos aparecem depois de correres a migração 046.</p>
+      )}
+      <div className="table-wrap">
+        <table className="data gps-table">
+          <thead>
+            <tr><th>Dia</th><th>Sessão</th><th>Cor</th><th className="num">Min</th><th className="num">Intens.</th><th className="num">Carga</th><th className="num">Saltos</th><th className="num">&gt; 18 km/h</th></tr>
+          </thead>
+          <tbody>
+            {sessions.slice(-10).reverse().map((s) => (
+              <tr key={s.id}>
+                <td>{dm(s.session_date)}</td>
+                <td>{s.kind === 'game' ? `Jogo · ${s.opponent ?? s.activity}` : `${s.activity}${s.md ? ` · ${s.md}` : ''}`}</td>
+                <td><ColorChip color={s.color} full /></td>
+                <td className="num">{G.fmtNum(s.minutes)}</td>
+                <td className="num">{s.intensity_pct != null ? `${G.fmtNum(s.intensity_pct)}%` : '–'}</td>
+                <td className="num">{G.fmtNum(s.aal)}</td>
+                <td className="num">{G.fmtNum(s.jumps)}</td>
+                <td className="num">{G.fmtNum(s.hsr)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Intens. = % do ritmo do próprio atleta em jogo, por minuto (metros e carga). A cor compara o volume e a intensidade com os outros treinos dele na época.</p>
+      <ColorLegend />
     </>
   )
 }

@@ -21,7 +21,22 @@ export type GpsSession = {
   decelerations: number | null
   aal: number | null
   max_speed: number | null
+  intensity_pct: number | null // % do ritmo do atleta em jogo (migration 046)
+  color: SessionColor | null
 }
+
+export type SessionColor = 'red' | 'orange' | 'yellow' | 'green' | 'moderate' | 'game'
+// As cores do treino (quadrantes volume × intensidade, sempre face ao próprio atleta na época)
+export const COLORS: Record<SessionColor, { label: string; short: string; desc: string }> = {
+  red: { label: 'Vermelho', short: 'V', desc: 'volume alto · intensidade alta' },
+  orange: { label: 'Laranja', short: 'L', desc: 'volume baixo/moderado · intensidade alta' },
+  yellow: { label: 'Amarelo', short: 'A', desc: 'volume alto · intensidade baixa/moderada' },
+  green: { label: 'Verde (recuperação)', short: 'R', desc: 'volume e intensidade baixos' },
+  moderate: { label: 'Moderado', short: 'M', desc: 'volume e intensidade moderados' },
+  game: { label: 'Jogo', short: 'J', desc: 'jogo' },
+}
+
+export type GpsAlert = { person_id: string; person_name: string; ref_date: string; level: 'red' | 'yellow'; rule: string; message: string; health: string | null }
 
 export type HealthMark = { id: string; title: string; day: string; status: string }
 
@@ -38,17 +53,67 @@ export type Week = {
   marks: HealthMark[]
 }
 
+const COLS_046 = ', intensity_pct, color'
 const COLS = 'id, started_at, session_date, kind, md, activity, opponent, minutes, distance, dist_per_min, hsr, vhsr, jumps, sprints, acc_hi, decelerations, aal, max_speed'
 
 // null quando a tabela ainda não existe (migration por correr) ou não há dados
 export async function loadGps(personId: string): Promise<GpsSession[] | null> {
-  const { data, error } = await supabase.from('gps_sessions').select(COLS).eq('person_id', personId).order('started_at')
-  if (error) return null
-  return (data ?? []).map((s: any) => {
-    const o = { ...s }
-    for (const k of ['minutes', 'distance', 'dist_per_min', 'hsr', 'vhsr', 'aal', 'max_speed']) o[k] = o[k] == null ? null : Number(o[k])
-    return o as GpsSession
-  })
+  const rows = await selectSessions((q) => q.eq('person_id', personId))
+  return rows
+}
+
+export type TeamSession = GpsSession & { person_id: string; person_name: string }
+
+// Todas as sessões de todos os atletas (separador Carga externa)
+export async function loadAllGps(): Promise<TeamSession[] | null> {
+  return (await selectSessions((q) => q, ', person_id, people ( name )')) as TeamSession[] | null
+}
+
+// Com as colunas da 046 se já existirem; senão sem elas (a migration pode ainda não ter corrido)
+async function selectSessions(filter: (q: any) => any, extra = ''): Promise<GpsSession[] | null> {
+  for (const cols of [COLS + COLS_046 + extra, COLS + extra]) {
+    const { data, error } = await filter(supabase.from('gps_sessions').select(cols)).order('started_at')
+    if (error) continue
+    return (data ?? []).map((s: any) => {
+      const o = { ...s, person_name: s.people?.name }
+      delete o.people
+      for (const k of ['minutes', 'distance', 'dist_per_min', 'hsr', 'vhsr', 'aal', 'max_speed', 'intensity_pct']) o[k] = o[k] == null ? null : Number(o[k])
+      o.color = o.color ?? null
+      return o as GpsSession
+    })
+  }
+  return null
+}
+
+// Alertas (regras na migration 046); [] se a migration ainda não correu
+export async function loadAlerts(personId?: string): Promise<GpsAlert[]> {
+  const { data, error } = await supabase.rpc('gps_alerts', personId ? { p_person: personId } : {})
+  if (error) return []
+  return ((data ?? []) as GpsAlert[]).sort((a, b) => Number(b.level === 'red') - Number(a.level === 'red'))
+}
+
+// Últimos 7 dias até ao dia d vs média dos 4 blocos de 7 dias anteriores com dados (igual aos alertas)
+export function rolling(sessions: GpsSession[], d: string) {
+  const diff = (x: string) => Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(x + 'T12:00:00Z')) / 86_400_000)
+  const acute = sessions.filter((s) => diff(s.session_date) >= 0 && diff(s.session_date) < 7)
+  const blocks = new Map<number, GpsSession[]>()
+  for (const s of sessions) {
+    const k = Math.floor(diff(s.session_date) / 7)
+    if (k >= 1 && k <= 4) blocks.set(k, [...(blocks.get(k) ?? []), s])
+  }
+  const b = [...blocks.values()]
+  const chron = b.length >= 2 ? b.reduce((t, x) => t + sum(x, 'aal'), 0) / b.length : null
+  const chronJ = b.length >= 2 ? b.reduce((t, x) => t + sum(x, 'jumps'), 0) / b.length : null
+  const aal = sum(acute, 'aal')
+  const jumps = sum(acute, 'jumps')
+  return {
+    sessions: acute,
+    aal,
+    jumps,
+    games: acute.filter((s) => s.kind === 'game').length,
+    ratio: chron ? aal / chron : null,
+    ratioJumps: chronJ ? jumps / chronJ : null,
+  }
 }
 
 // Queixas/saúde do atleta (categoria Saúde, ou título com queixa/dor/lesão)

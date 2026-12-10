@@ -321,7 +321,7 @@ td.up, td.down { color: var(--text); }
 .gps[open] summary { margin-bottom: 8px; }
 .gps h4 { font-size: 0.95rem; margin: 14px 0 6px; }
 .gps .chart-title { color: var(--muted); margin: 6px 0 2px; }
-.chart .bar { fill: var(--s1); } .chart .bar-high { fill: var(--s2); }
+.chart .bar { fill: var(--s1); }
 .chart .hover-band { fill: var(--grid); }
 .chart .mark line { stroke: var(--flag-red); stroke-width: 1.5; stroke-dasharray: 3 3; }
 .chart .mark circle { fill: var(--flag-red); stroke: var(--card); stroke-width: 2; }
@@ -334,3 +334,20 @@ td.up, td.down { color: var(--text); }
 .gps-tip { min-height: 2.2em; }
 .gps-table td, .gps-table th { white-space: nowrap; }
 .gps-table tr.gps-big td { font-weight: 700; }
+:root { --q-red: #c62828; --q-orange: #e8590c; --q-yellow: #e0a800; --q-green: #2e7d32; --q-mod: #8a94a3; }
+@media (prefers-color-scheme: dark) { :root { --q-red: #ff6b6b; --q-orange: #ff8a3d; --q-yellow: #f2c94c; --q-green: #5cc26a; --q-mod: #7c8694; } }
+.qchip { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; color: #fff; vertical-align: middle; }
+.qchip-red { background: var(--q-red); } .qchip-orange { background: var(--q-orange); }
+.qchip-yellow { background: var(--q-yellow); color: #1c2430; } .qchip-green { background: var(--q-green); }
+.qchip-moderate { background: var(--q-mod); } .qchip-game { background: var(--card); color: var(--text); border: 1.5px solid var(--text); }
+.qchip-none { background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+.qstrip { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0 8px; }
+.chart .bar-red { fill: var(--flag-red); }
+.chart .bar-high { fill: var(--flag-yellow); }
+.swatch.warn { background: var(--flag-yellow); } .swatch.bad { background: var(--flag-red); }
+.gps-alerts { list-style: none; padding: 0; margin: 4px 0 8px; }
+.load-team td { vertical-align: middle; }
+.load-team tr.clickable { cursor: pointer; }
+.load-team tr.clickable:hover td { background: var(--bg); }
+.load-team .qstrip { flex-wrap: nowrap; margin: 0; }
+.load-team .qchip { min-width: 18px; height: 18px; padding: 0 4px; font-size: 0.7rem; }
