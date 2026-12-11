@@ -7,6 +7,7 @@ import {
 } from '../lib/stats'
 import { T, statLabel, duelText, playerTags, playerPlan, fmtHeight, natLabel, estPosition, type Lang, type Plan } from '../lib/scoutText'
 import { loadNotes, saveFields, addLines, type NoteData, type Notes, type TextField } from '../lib/scoutNotes'
+import type { Change } from '../lib/scoutPptxImport'
 
 type Scout = Awaited<ReturnType<typeof loadScoutData>>
 const pct = (m: number, a: number) => (a ? Math.round((100 * m) / a) : null)
@@ -46,6 +47,8 @@ export default function Scouting() {
   const patches = useRef<Record<string, Partial<Record<keyof NoteData, unknown>>>>({}) // campos por gravar, por assunto
   const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'pt' ? 'pt' : 'en'))
   const ref = useRef<HTMLDivElement>(null)
+  const pptIn = useRef<HTMLInputElement>(null)
+  const [imp, setImp] = useState<{ teamId: string; file: string; changes: Change[]; notes: string[] } | null>(null)
   const L = T(lang)
   const dec = (x: number | null, d = 1) => (x == null ? '–' : x.toLocaleString(L.locale, { minimumFractionDigits: d, maximumFractionDigits: d }))
   const fmtDay = new Intl.DateTimeFormat(L.locale, { weekday: 'short', day: '2-digit', month: '2-digit' })
@@ -187,6 +190,93 @@ export default function Scouting() {
       .filter(Boolean).join(' · ')
   }
 
+  // Jogadores do PowerPoint e o que aparece em cada um:
+  // o que escreveste > sugestões do WhatsApp por aceitar > sugestões automáticas; altura/nacionalidade da FPB
+  function deckPlayers() {
+    if (!view) return []
+    const players = view.players.filter((p) => p.s.games >= 2 && p.s.min >= 8).slice(0, 10)
+    return (players.length ? players : view.players.slice(0, 8)).map((p) => {
+      const d = notes[p.id] ?? {}, sg = d.sugg
+      const plan = { ...p.plan, profile: sg?.profile.length ? sg.profile : p.plan.profile, defend: sg?.defend.length ? sg.defend : p.plan.defend, attack: sg?.attack.length ? sg.attack : p.plan.attack }
+      const merged = { ...d, pos: d.pos || p.auto.pos, height: d.height || p.auto.height, nat: d.nat || p.auto.nat, key: d.key || sg?.key || '' }
+      return { id: p.id, number: p.number, name: p.name, s: p.s, plan, data: merged, photoPath: p.photoPath }
+    })
+  }
+
+  // PowerPoint editado → o que muda nas fichas (mostrado antes de gravar)
+  async function importPptx(file: File) {
+    if (!view || !team || !data) return
+    setBusy(true)
+    setMsg('A ler o PowerPoint…')
+    setImp(null)
+    try {
+      const I = await import('../lib/scoutPptxImport')
+      const deck = await I.readScoutPptx(file)
+      const out: string[] = []
+      if (deck.cover && !I.fold(deck.cover).includes(I.fold(team.name)) && !I.fold(team.name).includes(I.fold(deck.cover))) {
+        out.push(`⚠️ A capa diz «${deck.cover}», mas estás na página de ${team.name}. Confirma que é o PowerPoint certo.`)
+      }
+      const shownBy = new Map(deckPlayers().map((p) => [p.id, p]))
+      const changes: Change[] = []
+      let seen = 0
+      for (const sl of deck.slides) {
+        if (sl.kind === 'team') {
+          if (!sl.key) continue
+          const d = notes.team ?? {}
+          const shown = field('team', 'key') || d.sugg?.key || teamKeySuggestion()
+          const c = I.diffSubject('team', team.name, d, { key: sl.key }, { key: [shown].filter(Boolean) }, [], L.locale)
+          if (c) changes.push(c)
+          continue
+        }
+        seen++
+        const p = (sl.id && view.players.find((x) => x.id === sl.id))
+          || view.players.find((x) => x.number && x.number === sl.number && I.fold(x.name).split(' ').some((w) => w.length > 2 && I.fold(sl.name).includes(w)))
+          || view.players.find((x) => I.fold(x.name) === I.fold(sl.name))
+        if (!p) {
+          out.push(`❓ Não encontrei no plantel do ${team.short_name || team.name}: «${sl.title}» (ficou de fora)`)
+          continue
+        }
+        const d = notes[p.id] ?? {}
+        const dp = shownBy.get(p.id)
+        const plan = dp?.plan ?? p.plan
+        const own = (k: 'profile' | 'defend' | 'attack') => I.ownLines(d[k])
+        const pick = (k: 'profile' | 'defend' | 'attack') => (own(k).length ? own(k) : plan[k])
+        const def = pick('defend'), att = pick('attack')
+        const autoKey = (d.key?.trim() || d.sugg?.key?.trim() || [def[0], d.attack?.trim() || !plan.attack[0]?.match(/video|vídeo/i) ? att[0] : null].filter(Boolean).join(' — '))
+        const shown = { profile: pick('profile'), defend: def, attack: att, key: [autoKey].filter(Boolean) }
+        const cands = (['en', 'pt'] as const).flatMap((lg) => { const pl = playerPlan(p.s, lg); return [...pl.profile, ...pl.defend, ...pl.attack] })
+          .concat(d.sugg ? [...d.sugg.profile, ...d.sugg.defend, ...d.sugg.attack, d.sugg.key] : [])
+        const label = `${p.number ? `#${p.number} ` : ''}${p.name}`
+        const c = I.diffSubject(p.id, label, d, sl.cols, shown, cands, L.locale)
+        if (c) changes.push(c)
+      }
+      if (!seen) out.push('Não encontrei slides de jogador neste ficheiro. É um PowerPoint de scouting gerado aqui?')
+      setImp({ teamId: team.id, file: file.name, changes, notes: out })
+      setMsg(changes.length ? null : seen ? 'O PowerPoint não tem alterações face às fichas.' : null)
+    } catch (e) {
+      setMsg(`Não consegui ler o PowerPoint: ${e instanceof Error ? e.message : e}`)
+    } finally {
+      setBusy(false)
+      if (pptIn.current) pptIn.current.value = ''
+    }
+  }
+
+  async function applyImport() {
+    if (!imp || !team || !data || !notesOf || imp.teamId !== team.id) return
+    setBusy(true)
+    try {
+      for (const c of imp.changes) await saveFields(team.id, c.who, c.patch, notesOf.shared)
+      const nt = await loadNotes(team.id, ['team', ...data.current])
+      setNotesOf({ teamId: team.id, ...nt })
+      setMsg(`✓ Fichas atualizadas a partir do PowerPoint (${imp.changes.length}).`)
+      setImp(null)
+    } catch (e) {
+      setMsg(`Não consegui gravar: ${e instanceof Error ? e.message : e}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function exportPptx() {
     if (!view || !team) return
     setBusy(true)
@@ -200,19 +290,12 @@ export default function Scouting() {
       const subtitle = [`LIGA BETCLIC ${String(view.season?.season ?? '')}`.trim(),
         game ? `${rd}${game.round ?? '?'}` : '', game ? up(fmtDay.format(new Date(game.start_at))) : '',
         game && game.home != null ? up(game.home ? L.home : L.away) : ''].filter(Boolean).join('  •  ')
-      const players = view.players.filter((p) => p.s.games >= 2 && p.s.min >= 8).slice(0, 10)
       const blob = await buildScoutPptx({
         lang,
         us: { name: own?.name ?? 'SL Benfica', short: own?.short_name || 'SLB', row: ownRow, record: rec(ownRow) },
         them: { name: team.name, short: team.short_name || team.name.slice(0, 3), row: view.season, record: rec(view.season), games: view.games.length },
         subtitle, teamKey: field('team', 'key') || notes.team?.sugg?.key || teamKeySuggestion(),
-        players: await Promise.all((players.length ? players : view.players.slice(0, 8)).map(async (p) => {
-          // O que escreveste > sugestões do WhatsApp por aceitar > sugestões automáticas; altura/nacionalidade da FPB
-          const d = notes[p.id] ?? {}, sg = d.sugg
-          const plan = { ...p.plan, profile: sg?.profile.length ? sg.profile : p.plan.profile, defend: sg?.defend.length ? sg.defend : p.plan.defend, attack: sg?.attack.length ? sg.attack : p.plan.attack }
-          const merged = { ...d, pos: d.pos || p.auto.pos, height: d.height || p.auto.height, nat: d.nat || p.auto.nat, key: d.key || sg?.key || '' }
-          return { number: p.number, name: p.name, s: p.s, plan, data: merged, photo: await loadPlayerPhoto(p.photoPath) }
-        })),
+        players: await Promise.all(deckPlayers().map(async (p) => ({ ...p, photo: await loadPlayerPhoto(p.photoPath) }))),
       })
       const r = await shareOrDownload(blob, `Scouting_${team.short_name || team.name}_${lang.toUpperCase()}.pptx`, `Scouting ${team.name}`,
         'application/vnd.openxmlformats-officedocument.presentationml.presentation')
@@ -303,9 +386,34 @@ export default function Scouting() {
         <button className="primary" disabled={busy || !view} onClick={share}>{busy ? 'A gerar…' : 'Partilhar imagem'}</button>
         <button disabled={!view} onClick={copyText}>Copiar resumo</button>
         <button disabled={busy || !view} onClick={exportPptx}>PowerPoint</button>
+        <button disabled={busy || !view} onClick={() => pptIn.current?.click()} title="Atualiza as fichas com o que editaste no PowerPoint">Carregar PowerPoint</button>
+        <input ref={pptIn} type="file" hidden accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) importPptx(f) }} />
         <button className="ghost" onClick={() => window.print()}>PDF</button>
       </div>
       {msg && <p className="small muted no-print">{msg}</p>}
+      {imp && imp.teamId === teamId && (
+        <div className="card ppt-import no-print">
+          <h3 className="section-title">PowerPoint «{imp.file}»: {imp.changes.length ? `${imp.changes.length} ${imp.changes.length === 1 ? 'ficha muda' : 'fichas mudam'}` : 'sem alterações'}</h3>
+          {imp.notes.map((x) => <p key={x} className="small">{x}</p>)}
+          {imp.changes.map((c) => (
+            <div key={c.who} className="ppt-change">
+              <strong>{c.label}</strong>
+              {c.diff.map((d) => (
+                <div key={d.field} className="small">
+                  <span className="muted">{({ profile: 'Profile', defend: 'How to defend', attack: 'How to attack', key: 'Mensagem-chave' } as Record<string, string>)[d.field] ?? d.field}</span>
+                  {d.removed.map((x) => <div key={'r' + x} className="ppt-del">− {x}</div>)}
+                  {d.added.map((x) => <div key={'a' + x} className="ppt-add">+ {x}</div>)}
+                </div>
+              ))}
+            </div>
+          ))}
+          <div className="row">
+            {imp.changes.length > 0 && <button className="primary" disabled={busy} onClick={applyImport}>Gravar alterações</button>}
+            <button className="ghost" onClick={() => setImp(null)}>{imp.changes.length ? 'Cancelar' : 'Fechar'}</button>
+          </div>
+        </div>
+      )}
       {notesOf && notesOf.teamId === teamId && !notesOf.shared && (
         <p className="small muted no-print">As notas estão a ser guardadas só neste dispositivo — corre a migration 039 no Supabase para ficarem iguais no PC e no telemóvel.</p>
       )}

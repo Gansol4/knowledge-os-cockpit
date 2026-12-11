@@ -9,6 +9,7 @@ const RED = 'C8102E', NAVY = '15192C', NAVY2 = '17243B', GREY = '687487', GREY2 
 const FONT = 'Arial'
 
 export type PptPlayer = {
+  id?: string // para voltar a ler o PowerPoint editado (scoutPptxImport.ts)
   number: string; name: string; plan: Plan; data: NoteData
   photo?: { data: string; w: number; h: number } | null // fotografia da FPB (data URL)
   s: { games: number; min: number; pts: number; ast: number; orb: number; trb: number; tov: number; stl: number; blk: number
@@ -96,7 +97,7 @@ export async function buildScoutPptx(inp: PptInput): Promise<Blob> {
     })
     box(s, 0.4, 6.12, 12.52, 0.68, RED)
     const tk = up(inp.teamKey.trim())
-    if (tk) txt(s, tk, { x: 0.6, y: 6.12, w: 12.12, h: 0.68, fontSize: bandSize(tk, 16, 12.12), bold: true, color: WHITE, align: 'center' })
+    if (tk) txt(s, tk, { objectName: 'kos:teamkey', x: 0.6, y: 6.12, w: 12.12, h: 0.68, fontSize: bandSize(tk, 16, 12.12), bold: true, color: WHITE, align: 'center' })
   }
 
   // ---- 3. Um slide por jogador ----
@@ -105,7 +106,7 @@ export async function buildScoutPptx(inp: PptInput): Promise<Blob> {
     const d = p.data, pl = p.plan
     box(s, 0.15, 0.15, 13.03, 0.12, RED)
     txt(s, `${up(inp.them.name)} | ${P.playerScouting}`, { x: 0.6, y: 0.45, w: 12, h: 0.35, fontSize: 16, bold: true, color: RED })
-    txt(s, up(`${p.number ? `#${p.number} ` : ''}${p.name}`), { x: 0.6, y: 0.85, w: 12.2, h: 0.55, fontSize: 34, bold: true, color: NAVY2, fit: 'shrink' })
+    txt(s, up(`${p.number ? `#${p.number} ` : ''}${p.name}`), { objectName: p.id ? `kos:player:${p.id}` : 'kos:player', x: 0.6, y: 0.85, w: 12.2, h: 0.55, fontSize: 34, bold: true, color: NAVY2, fit: 'shrink' })
     const meta = [d.pos && up(d.pos), d.height, d.nat && up(d.nat)].map((x) => x?.trim()).filter(Boolean)
     txt(s, meta.length ? meta.join(' | ') : '—', { x: 0.6, y: 1.45, w: 12, h: 0.35, fontSize: 18, bold: true, color: GREY })
 
@@ -149,19 +150,20 @@ export async function buildScoutPptx(inp: PptInput): Promise<Blob> {
       [P.defend, RED, lines(d.defend, pl.defend)],
       [P.attack, NAVY2, lines(d.attack, pl.attack)],
     ]
+    const colNames = ['kos:profile', 'kos:defend', 'kos:attack']
     cols.forEach(([title, color, items], i) => {
       const x = X + i * (sw + 0.09)
       box(s, x, 4.45, sw, 0.39, color)
       txt(s, title, { x, y: 4.45, w: sw, h: 0.39, fontSize: 14, bold: true, color: WHITE, align: 'center' })
       box(s, x, 4.84, sw, 1.52, LIGHT)
       txt(s, items.slice(0, 5).map((t, j, arr) => ({ text: up(t), options: { bullet: { indent: 11 }, breakLine: j < arr.length - 1 } })),
-        { x: x + 0.1, y: 4.92, w: sw - 0.2, h: 1.38, fontSize: 11, bold: true, color: NAVY2, valign: 'top', paraSpaceAfter: 4, fit: 'shrink' })
+        { objectName: colNames[i], x: x + 0.1, y: 4.92, w: sw - 0.2, h: 1.38, fontSize: 11, bold: true, color: NAVY2, valign: 'top', paraSpaceAfter: 4, fit: 'shrink' })
     })
     box(s, X, 6.52, W, 0.44, RED)
     // Mensagem-chave: a tua; senão, o 1.º ponto de "como defender" + o 1.º de "como atacar" (os teus ou os sugeridos)
     const def = lines(d.defend, pl.defend), att = lines(d.attack, pl.attack)
     const key = up(d.key?.trim() || [def[0], d.attack?.trim() || !pl.attack[0].match(/video|vídeo/i) ? att[0] : null].filter(Boolean).join(' — '))
-    if (key) txt(s, key, { x: X + 0.15, y: 6.52, w: W - 0.3, h: 0.44, fontSize: bandSize(key, 15, W - 0.3), bold: true, color: WHITE, align: 'center' })
+    if (key) txt(s, key, { objectName: 'kos:key', x: X + 0.15, y: 6.52, w: W - 0.3, h: 0.44, fontSize: bandSize(key, 15, W - 0.3), bold: true, color: WHITE, align: 'center' })
     txt(s, P.source, { x: 0.6, y: 7.1, w: 12, h: 0.25, fontSize: 9, color: GREY })
   }
 
