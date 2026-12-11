@@ -8,6 +8,7 @@ import {
 import { T, statLabel, duelText, playerTags, playerPlan, fmtHeight, natLabel, estPosition, type Lang, type Plan } from '../lib/scoutText'
 import { loadNotes, saveFields, addLines, type NoteData, type Notes, type TextField } from '../lib/scoutNotes'
 import type { Change } from '../lib/scoutPptxImport'
+import { supabase } from '../lib/supabase'
 
 type Scout = Awaited<ReturnType<typeof loadScoutData>>
 const pct = (m: number, a: number) => (a ? Math.round((100 * m) / a) : null)
@@ -220,6 +221,10 @@ export default function Scouting() {
         out.push(`⚠️ A capa diz «${deck.cover}», mas estás na página de ${team.name}. Confirma que é o PowerPoint certo.`)
       }
       const shownBy = new Map(deckPlayers().map((p) => [p.id, p]))
+      // nomes próprios para as linhas novas: jogadores deles, os nossos (pessoas do plantel) e as equipas
+      const { data: ours } = await supabase.from('people').select('name, aliases').eq('person_type', 'Athlete').eq('active', true)
+      const names = [...view.players.map((p) => p.name), ...teams.map((t) => t.name),
+        ...((ours ?? []) as { name: string; aliases: string[] | null }[]).flatMap((p) => [p.name, ...(p.aliases ?? [])])]
       const changes: Change[] = []
       let seen = 0
       for (const sl of deck.slides) {
@@ -227,7 +232,7 @@ export default function Scouting() {
           if (!sl.key) continue
           const d = notes.team ?? {}
           const shown = field('team', 'key') || d.sugg?.key || teamKeySuggestion()
-          const c = I.diffSubject('team', team.name, d, { key: sl.key }, { key: [shown].filter(Boolean) }, [], L.locale)
+          const c = I.diffSubject('team', team.name, d, { key: sl.key }, { key: [shown].filter(Boolean) }, [], L.locale, names)
           if (c) changes.push(c)
           continue
         }
@@ -250,7 +255,7 @@ export default function Scouting() {
         const cands = (['en', 'pt'] as const).flatMap((lg) => { const pl = playerPlan(p.s, lg); return [...pl.profile, ...pl.defend, ...pl.attack] })
           .concat(d.sugg ? [...d.sugg.profile, ...d.sugg.defend, ...d.sugg.attack, d.sugg.key] : [])
         const label = `${p.number ? `#${p.number} ` : ''}${p.name}`
-        const c = I.diffSubject(p.id, label, d, sl.cols, shown, cands, L.locale)
+        const c = I.diffSubject(p.id, label, d, sl.cols, shown, cands, L.locale, names)
         if (c) changes.push(c)
       }
       if (!seen) out.push('Não encontrei slides de jogador neste ficheiro. É um PowerPoint de scouting gerado aqui?')

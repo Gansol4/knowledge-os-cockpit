@@ -80,9 +80,12 @@ export async function readScoutPptx(file: Blob): Promise<Deck> {
 export const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
 // Texto escrito em maiúsculas no PowerPoint → frase normal ("POST HIM UP" → "Post him up")
-export function sentence(s: string, locale: string): string {
+// names: nomes próprios (jogadores das duas equipas) que voltam a ter maiúscula ("LOCATE OLEK" → "Locate Olek")
+export function sentence(s: string, locale: string, names: string[] = []): string {
   if (s !== s.toLocaleUpperCase(locale)) return s // já tem minúsculas: fica como escreveste
+  const proper = new Set(names.flatMap((n) => n.split(/\s+/)).filter((w) => w.length > 2).map(fold))
   const low = s.toLocaleLowerCase(locale)
+    .replace(/[\p{L}]+/gu, (w) => (proper.has(fold(w)) ? w.charAt(0).toLocaleUpperCase(locale) + w.slice(1) : w))
   return low.charAt(0).toLocaleUpperCase(locale) + low.slice(1)
 }
 
@@ -99,7 +102,7 @@ export type Change = {
 // shown: o que o PowerPoint mostrava em cada campo quando foi gerado (o teu texto, sugestões ou automático)
 // candidates: textos conhecidos (para recuperar maiúsculas/minúsculas originais das linhas que não mudaste)
 export function diffSubject(who: string, label: string, d: NoteData, deck: Partial<Record<Field, string[]>>,
-  shown: Partial<Record<Field, string[]>>, candidates: string[], locale: string): Change | null {
+  shown: Partial<Record<Field, string[]>>, candidates: string[], locale: string, names: string[] = []): Change | null {
   const known = new Map<string, string>()
   for (const c of [...candidates, ...FIELDS.flatMap((f) => [...ownLines(d[f] as string | undefined), ...(shown[f] ?? [])])]) {
     if (c && !known.has(fold(c))) known.set(fold(c), c)
@@ -113,7 +116,7 @@ export function diffSubject(who: string, label: string, d: NoteData, deck: Parti
     const visible = shown[f] ?? before
     // Nada mudou face ao que o PowerPoint mostrava: não mexe (não transforma sugestões automáticas em texto teu)
     if (got.map(fold).join('|') === visible.map(fold).join('|')) continue
-    const lines = got.map((l) => known.get(fold(l)) ?? sentence(l, locale))
+    const lines = got.map((l) => known.get(fold(l)) ?? sentence(l, locale, names))
     // Pontos teus além dos 5 que cabem no slide: ficam
     const kept = f !== 'key' && before.length > 5 && visible.map(fold).join('|') === before.slice(0, 5).map(fold).join('|') ? before.slice(5) : []
     const next = [...lines, ...kept]
