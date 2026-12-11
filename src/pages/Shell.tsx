@@ -64,7 +64,7 @@ export default function Shell({ email }: { email: string }) {
           Diário
         </button>
         <button className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>
-          Estatística
+          Scouting
         </button>
         <button className={tab === 'load' ? 'active' : ''} onClick={() => setTab('load')}>
           Carga
