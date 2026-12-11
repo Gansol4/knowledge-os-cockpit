@@ -192,9 +192,12 @@ export default function Scouting() {
 
   // Jogadores do PowerPoint e o que aparece em cada um:
   // o que escreveste > sugestões do WhatsApp por aceitar > sugestões automáticas; altura/nacionalidade da FPB
-  function deckPlayers() {
+  // Entra quem joga (2+ jogos, 8+ min) e quem tem notas tuas na ficha
+  function deckPlayers(onlyId?: string) {
     if (!view) return []
-    const players = view.players.filter((p) => p.s.games >= 2 && p.s.min >= 8).slice(0, 10)
+    const hasNotes = (id: string) => ['profile', 'defend', 'attack', 'key'].some((k) => (notes[id]?.[k as TextField] ?? '').trim())
+    const players = onlyId ? view.players.filter((p) => p.id === onlyId)
+      : view.players.filter((p) => (p.s.games >= 2 && p.s.min >= 8) || hasNotes(p.id)).slice(0, 12)
     return (players.length ? players : view.players.slice(0, 8)).map((p) => {
       const d = notes[p.id] ?? {}, sg = d.sugg
       const plan = { ...p.plan, profile: sg?.profile.length ? sg.profile : p.plan.profile, defend: sg?.defend.length ? sg.defend : p.plan.defend, attack: sg?.attack.length ? sg.attack : p.plan.attack }
@@ -277,7 +280,7 @@ export default function Scouting() {
     }
   }
 
-  async function exportPptx() {
+  async function exportPptx(onlyId?: string) {
     if (!view || !team) return
     setBusy(true)
     setMsg('A gerar o PowerPoint…')
@@ -295,9 +298,11 @@ export default function Scouting() {
         us: { name: own?.name ?? 'SL Benfica', short: own?.short_name || 'SLB', row: ownRow, record: rec(ownRow) },
         them: { name: team.name, short: team.short_name || team.name.slice(0, 3), row: view.season, record: rec(view.season), games: view.games.length },
         subtitle, teamKey: field('team', 'key') || notes.team?.sugg?.key || teamKeySuggestion(),
-        players: await Promise.all(deckPlayers().map(async (p) => ({ ...p, photo: await loadPlayerPhoto(p.photoPath) }))),
+        playersOnly: !!onlyId,
+        players: await Promise.all(deckPlayers(onlyId).map(async (p) => ({ ...p, photo: await loadPlayerPhoto(p.photoPath) }))),
       })
-      const r = await shareOrDownload(blob, `Scouting_${team.short_name || team.name}_${lang.toUpperCase()}.pptx`, `Scouting ${team.name}`,
+      const one = onlyId ? view.players.find((p) => p.id === onlyId) : null
+      const r = await shareOrDownload(blob, `Scouting_${team.short_name || team.name}${one ? `_${one.number ? `${one.number}_` : ''}${one.name.replace(/\s+/g, '_')}` : ''}_${lang.toUpperCase()}.pptx`, `Scouting ${team.name}`,
         'application/vnd.openxmlformats-officedocument.presentationml.presentation')
       setMsg(r)
     } catch (e) {
@@ -385,7 +390,7 @@ export default function Scouting() {
         </div>
         <button className="primary" disabled={busy || !view} onClick={share}>{busy ? 'A gerar…' : 'Partilhar imagem'}</button>
         <button disabled={!view} onClick={copyText}>Copiar resumo</button>
-        <button disabled={busy || !view} onClick={exportPptx}>PowerPoint</button>
+        <button disabled={busy || !view} onClick={() => exportPptx()}>PowerPoint</button>
         <button disabled={busy || !view} onClick={() => pptIn.current?.click()} title="Atualiza as fichas com o que editaste no PowerPoint">Carregar PowerPoint</button>
         <input ref={pptIn} type="file" hidden accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) importPptx(f) }} />
@@ -505,6 +510,7 @@ export default function Scouting() {
                     <span>{p.number && <span className="muted">#{p.number} </span>}{p.name}</span>
                   </b>
                   <span className="small muted">{L.card(p.s.games, p.s.starts, Math.round(p.s.min))}</span>
+                  <button className="ghost small no-print" disabled={busy} onClick={() => exportPptx(p.id)} title="PowerPoint só com o slide deste jogador, para juntar ao relatório">Slide</button>
                 </div>
                 <div className="scout-stats">
                   <span><b>{dec(p.s.pts)}</b> {L.pts}</span>

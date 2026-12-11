@@ -21,6 +21,7 @@ export type PptInput = {
   them: { name: string; short: string; row: Row | null; record: string; games: number }
   subtitle: string // ex: "LIGA BETCLIC 2026/27 • R10 • SAT 12/12"
   teamKey: string
+  playersOnly?: boolean // só os slides de jogador (para juntar a um PowerPoint que já tens)
   players: PptPlayer[]
 }
 
@@ -54,7 +55,7 @@ export async function buildScoutPptx(inp: PptInput): Promise<Blob> {
     slide.addShape(pres.ShapeType.rect, { x, y, w, h, fill: { color: fill }, line: { color: fill, width: 0 } })
 
   // ---- 1. Capa ----
-  {
+  if (!inp.playersOnly) {
     const s = pres.addSlide()
     box(s, 0, 0, 13.333, 0.12, RED)
     txt(s, P.cover, { x: 0.8, y: 2.1, w: 11.7, h: 0.5, fontSize: 20, bold: true, color: RED, charSpacing: 2 })
@@ -66,7 +67,7 @@ export async function buildScoutPptx(inp: PptInput): Promise<Blob> {
   }
 
   // ---- 2. Us vs them ----
-  {
+  if (!inp.playersOnly) {
     const s = pres.addSlide()
     box(s, 0, 0, 13.333, 0.12, RED)
     txt(s, P.usVsThem, { x: 0.45, y: 0.3, w: 12.4, h: 0.55, fontSize: 30, bold: true, color: NAVY })
