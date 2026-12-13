@@ -3,7 +3,7 @@ import { shareElementAsImage } from '../lib/exportImage'
 import Scouting from './Scouting'
 import {
   TEAM_METRICS, PLAYER_METRICS, Z_LIMIT, deviation, goodZ, isFlag, fmt, n, loadOwnTeam, loadReportData,
-  RANKS, type Dev, type Metric, type Row, type GameInfo,
+  RANKS, compOf, roundLabel, topCut, type Dev, type Metric, type Row, type GameInfo,
 } from '../lib/stats'
 
 type Data = Awaited<ReturnType<typeof loadReportData>>
@@ -59,7 +59,7 @@ function PostGame() {
     setBusy(true)
     setMsg(null)
     try {
-      setMsg(await shareElementAsImage(reportRef.current, `relatorio-J${report.game.round ?? ''}-${report.opp.short_name || report.opp.name}.png`, report.title))
+      setMsg(await shareElementAsImage(reportRef.current, `relatorio-${roundLabel(report.game).replace('/', '-')}-${report.opp.short_name || report.opp.name}.png`, report.title))
     } catch (e) {
       setMsg(`Não consegui gerar a imagem: ${e instanceof Error ? e.message : e}`)
     } finally {
@@ -83,7 +83,7 @@ function PostGame() {
         <select value={gameId} onChange={(e) => setGameId(e.target.value)} aria-label="Jogo">
           {data.games.map((g) => (
             <option key={g.id} value={g.id}>
-              J{g.round ?? '?'} · {g.home.short_name || g.home.name} {g.home_pts}–{g.away_pts} {g.away.short_name || g.away.name}
+              {compOf(g.competition).short} {roundLabel(g)} · {g.home.short_name || g.home.name} {g.home_pts}–{g.away_pts} {g.away.short_name || g.away.name}
             </option>
           ))}
         </select>
@@ -104,8 +104,11 @@ function buildReport(data: Data, ownId: string, gameId: string) {
   const us = home ? game.home : game.away
   const ourPts = home ? game.home_pts : game.away_pts
   const oppPts = home ? game.away_pts : game.home_pts
+  // Médias e posições só com jogos da mesma competição e época
+  const same = (r: Row) => Number(r.competition) === game.competition && r.season === game.season
+  const comp = compOf(game.competition)
   const cur = data.teamRows.find((r) => r.game_id === gameId)
-  const others = data.teamRows.filter((r) => r.game_id !== gameId)
+  const others = data.teamRows.filter((r) => r.game_id !== gameId && same(r))
 
   const team: TeamDev[] = TEAM_METRICS.map((m) => {
     const d = deviation(n(cur?.[m.key]), others.map((r) => n(r[m.key])))
@@ -114,7 +117,7 @@ function buildReport(data: Data, ownId: string, gameId: string) {
 
   // Jogadores: este jogo contra os outros jogos do próprio jogador
   const byPlayer = new Map<string, Row[]>()
-  for (const r of data.playerRows) {
+  for (const r of data.playerRows.filter(same)) {
     const k = String(r.player_id)
     byPlayer.set(k, [...(byPlayer.get(k) ?? []), r])
   }
@@ -136,8 +139,9 @@ function buildReport(data: Data, ownId: string, gameId: string) {
       .filter((x) => isFlag(x.d, x.m) && (x.m.key !== 'ts_pct' || shots(x.p.row) >= 5)),
   ).sort((a, b) => Math.abs(b.d.z!) - Math.abs(a.d.z!)).slice(0, 8)
 
-  const season = data.season.find((s) => s.team_id === ownId)
-  const teams = data.season.length
+  const seasonRows = data.season.filter(same)
+  const season = seasonRows.find((s) => s.team_id === ownId)
+  const teams = seasonRows.length
   const result = ourPts > oppPts ? 'Vitória' : ourPts < oppPts ? 'Derrota' : 'Empate'
   const title = `${us.name} ${ourPts}–${oppPts} ${opp.name}`
   const flagged = team.filter((t) => t.d.z != null && Math.abs(t.d.z) >= Z_LIMIT)
@@ -145,16 +149,16 @@ function buildReport(data: Data, ownId: string, gameId: string) {
   const arrow = (gz: number | null, better: string) => (better === 'none' ? '•' : (gz ?? 0) >= 0 ? '▲' : '▼')
   const text = [
     `🏀 *${title}*`,
-    `J${game.round ?? '?'} · ${dateLabel(game.game_date)} · ${home ? 'casa' : 'fora'} · ${result}`,
+    `${comp.name} · ${game.round ? `J${game.round} · ` : ''}${dateLabel(game.game_date)} · ${home ? 'casa' : 'fora'} · ${result}`,
     '',
     flagged.length ? '*Fora da média (coletivo):*' : '*Sem desvios grandes no coletivo.*',
     ...flagged.slice(0, 6).map((t) => `${arrow(t.gz, t.m.better)} ${t.m.label}: ${fmt(t.d.value, t.m)} (média ${fmt(t.d.mean, t.m)})`),
     ...(playerFlags.length ? ['', '*Individual:*'] : []),
     ...playerFlags.slice(0, 6).map((x) => `${arrow(goodZ(x.d.z!, x.m.better), x.m.better)} ${x.p.name}: ${x.m.label} ${fmt(x.d.value, x.m)} (média ${fmt(x.d.mean, x.m)})`),
-    ...(season ? ['', `*Na liga:* net rating ${n(season.rk_netrtg)}.º, ataque ${n(season.rk_ortg)}.º, defesa ${n(season.rk_drtg)}.º (de ${teams})`] : []),
+    ...(season ? ['', `*N${comp.inComp.slice(1)}:* net rating ${n(season.rk_netrtg)}.º, ataque ${n(season.rk_ortg)}.º, defesa ${n(season.rk_drtg)}.º (de ${teams})`] : []),
   ].join('\n')
 
-  return { game, home, us, opp, ourPts, oppPts, result, title, team, players, playerFlags, season, teams, others: others.length, text }
+  return { game, comp, home, us, opp, ourPts, oppPts, result, title, team, players, playerFlags, season, teams, others: others.length, text }
 }
 const shots = (r: Row) => (n(r.fg2a) ?? 0) + (n(r.fg3a) ?? 0) + (n(r.fta) ?? 0)
 
@@ -166,7 +170,7 @@ function Report({ r, innerRef }: { r: R; innerRef: React.RefObject<HTMLDivElemen
     <div className="report card" ref={innerRef}>
       <div className="rep-head">
         <div className="small muted">
-          Liga Betclic · J{g.round ?? '?'} · {dateLabel(g.game_date)} · {r.home ? 'Casa' : 'Fora'}
+          {r.comp.name}{g.round ? ` · J${g.round}` : ''} · {dateLabel(g.game_date)} · {r.home ? 'Casa' : 'Fora'}
         </div>
         <div className="rep-score">
           <span>{g.home.name}</span>
@@ -182,7 +186,7 @@ function Report({ r, innerRef }: { r: R; innerRef: React.RefObject<HTMLDivElemen
 
       <h3 className="section-title">O que fugiu à média</h3>
       <p className="small muted rep-note">
-        Este jogo comparado com os outros {r.others} jogos da época. Destaque quando o desvio acontece só em ~1 jogo em cada 5 (|z| ≥ 1,28).
+        Este jogo comparado com os outros {r.others} jogos da época {r.comp.inComp}. Destaque quando o desvio acontece só em ~1 jogo em cada 5 (|z| ≥ 1,28).
       </p>
       <div className="legend small">
         <span className="legend-item"><span className="swatch s1" /> melhor que a média</span>
@@ -241,10 +245,10 @@ function Report({ r, innerRef }: { r: R; innerRef: React.RefObject<HTMLDivElemen
 
       {r.season && (
         <>
-          <h3 className="section-title">Na liga · época ({n(r.season.games)} jogos)</h3>
+          <h3 className="section-title">N{r.comp.inComp.slice(1)} · época ({n(r.season.games)} jogos)</h3>
           <div className="rep-ranks">
             {RANKS.map((k) => (
-              <div key={k.rk} className={`rep-rank${n(r.season![k.rk]) != null && n(r.season![k.rk])! <= 3 ? ' rk-top' : ''}`}>
+              <div key={k.rk} className={`rep-rank${n(r.season![k.rk]) != null && n(r.season![k.rk])! <= topCut(r.teams) ? ' rk-top' : ''}`}>
                 <span className="rk">{n(r.season![k.rk])}.º</span>
                 <span className="small">{k.label}</span>
                 <span className="small muted">{fmt(n(r.season![k.key]), k.m)}</span>
@@ -254,7 +258,7 @@ function Report({ r, innerRef }: { r: R; innerRef: React.RefObject<HTMLDivElemen
           <p className="small muted">Posição entre {r.teams} equipas (1.º = melhor; na defesa, perdas e eFG% adversário, menos é melhor).</p>
         </>
       )}
-      <p className="small muted rep-foot">Fonte: FPB · Knowledge OS</p>
+      <p className="small muted rep-foot">Fonte: {r.comp.source} · Knowledge OS</p>
     </div>
   )
 }

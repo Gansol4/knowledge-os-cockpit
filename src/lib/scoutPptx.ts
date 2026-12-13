@@ -1,7 +1,7 @@
 // PowerPoint de scouting no formato dos relatórios do Luis (ex: Prievidza): capa, "us vs them" e um slide por jogador.
 // Gerado no browser com pptxgenjs (carregado só quando se carrega no botão). Tudo editável depois no PowerPoint.
 import type PptxGenJS from 'pptxgenjs'
-import { n, type Row } from './stats'
+import { n, type Row, type Comp } from './stats'
 import { PPT, T, type Lang, type Plan } from './scoutText'
 import type { NoteData } from './scoutNotes'
 
@@ -17,6 +17,7 @@ export type PptPlayer = {
 }
 export type PptInput = {
   lang: Lang
+  comp: Comp // Liga Betclic ou FIBA Europe Cup
   us: { name: string; short: string; row: Row | null; record: string }
   them: { name: string; short: string; row: Row | null; record: string; games: number }
   subtitle: string // ex: "LIGA BETCLIC 2026/27 • R10 • SAT 12/12"
@@ -127,7 +128,7 @@ export async function buildScoutPptx(inp: PptInput): Promise<Blob> {
     // Estatística
     const X = 4.08, W = 8.67
     box(s, X, 2.0, W, 0.44, NAVY2)
-    txt(s, P.stats(p.s.games), { x: X + 0.2, y: 2.0, w: W - 0.4, h: 0.44, fontSize: 16, bold: true, color: WHITE })
+    txt(s, P.stats(p.s.games, inp.comp), { x: X + 0.2, y: 2.0, w: W - 0.4, h: 0.44, fontSize: 16, bold: true, color: WHITE })
     const cells: [string, number | null][] = [['MIN', p.s.min], ['PTS', p.s.pts], ['AST', p.s.ast], ['OREB', p.s.orb], ['REB', p.s.trb], ['TO', p.s.tov], ['STL', p.s.stl], ['BLK', p.s.blk]]
     const cw = (W - 7 * 0.07) / 8
     cells.forEach(([label, v], i) => {
@@ -165,7 +166,7 @@ export async function buildScoutPptx(inp: PptInput): Promise<Blob> {
     const def = lines(d.defend, pl.defend), att = lines(d.attack, pl.attack)
     const key = up(d.key?.trim() || [def[0], d.attack?.trim() || !pl.attack[0].match(/video|vídeo/i) ? att[0] : null].filter(Boolean).join(' — '))
     if (key) txt(s, key, { objectName: 'kos:key', x: X + 0.15, y: 6.52, w: W - 0.3, h: 0.44, fontSize: bandSize(key, 15, W - 0.3), bold: true, color: WHITE, align: 'center' })
-    txt(s, P.source, { x: 0.6, y: 7.1, w: 12, h: 0.25, fontSize: 9, color: GREY })
+    txt(s, P.source(inp.comp), { x: 0.6, y: 7.1, w: 12, h: 0.25, fontSize: 9, color: GREY })
   }
 
   return (await pres.write({ outputType: 'blob' })) as Blob

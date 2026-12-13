@@ -3,7 +3,7 @@ import { shareElementAsImage, shareOrDownload } from '../lib/exportImage'
 import UsVsThem from '../components/UsVsThem'
 import { duels, rankOf } from '../lib/duels'
 import {
-  RANKS, n, loadTeams, loadNextLeagueGames, loadScoutData, loadPlayerPhoto, type Team, type NextGame, type Row,
+  RANKS, n, loadTeams, loadNextGames, loadScoutData, loadPlayerPhoto, compOf, roundLabel, topCut, lowCut, LIGA, FEC, type Team, type NextGame, type Row,
 } from '../lib/stats'
 import { T, statLabel, duelText, playerTags, playerPlan, fmtHeight, natLabel, estPosition, type Lang, type Plan } from '../lib/scoutText'
 import { loadNotes, saveFields, addLines, type NoteData, type Notes, type TextField } from '../lib/scoutNotes'
@@ -38,8 +38,11 @@ function summary(rows: Row[]) {
 export default function Scouting() {
   const [teams, setTeams] = useState<Team[]>([])
   const [next, setNext] = useState<NextGame[]>([])
-  const [teamId, setTeamId] = useState('')
-  const [loaded, setLoaded] = useState<{ teamId: string; data: Scout } | null>(null)
+  // Equipa e competição (uma equipa pode jogar as duas: Sporting na Liga e na Europe Cup)
+  const [pick, setPick] = useState<{ teamId: string; comp: number }>({ teamId: '', comp: LIGA })
+  const { teamId, comp } = pick
+  const C = compOf(comp)
+  const [loaded, setLoaded] = useState<{ teamId: string; comp: number; data: Scout } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
@@ -66,9 +69,9 @@ export default function Scouting() {
       try {
         const ts = await loadTeams()
         setTeams(ts)
-        const ng = await loadNextLeagueGames(ts)
+        const ng = await loadNextGames(ts)
         setNext(ng)
-        setTeamId(ng[0]?.teamId ?? ts.find((t) => !t.is_own)?.id ?? '')
+        setPick(ng[0] ? { teamId: ng[0].teamId, comp: ng[0].comp } : { teamId: ts.find((t) => !t.is_own && t.comps.includes(LIGA))?.id ?? '', comp: LIGA })
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
       }
@@ -77,14 +80,17 @@ export default function Scouting() {
 
   useEffect(() => {
     if (!teamId) return
-    loadScoutData(teamId)
+    let stale = false // mudaste de equipa antes de acabar de carregar
+    loadScoutData(teamId, comp)
       .then(async (data) => {
         const nt = await loadNotes(teamId, ['team', ...data.current])
+        if (stale) return
         setNotesOf({ teamId, ...nt })
-        setLoaded({ teamId, data })
+        setLoaded({ teamId, comp, data })
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
-  }, [teamId])
+    return () => { stale = true }
+  }, [teamId, comp])
 
   // Ao voltar ao Cockpit (ex: depois de mandar notas "Scout:" pelo WhatsApp), relê as notas
   useEffect(() => {
@@ -103,8 +109,8 @@ export default function Scouting() {
   }, [teamId, loaded])
 
   const team = teams.find((t) => t.id === teamId)
-  const data = loaded?.teamId === teamId ? loaded.data : null
-  const game = next.find((g) => g.teamId === teamId) ?? null
+  const data = loaded?.teamId === teamId && loaded.comp === comp ? loaded.data : null
+  const game = next.find((g) => g.teamId === teamId && g.comp === comp) ?? null
 
   const view = useMemo(() => {
     if (!data || !team) return null
@@ -136,12 +142,12 @@ export default function Scouting() {
       if (!key) return { ...k, rank: n(season?.[k.rk]) }
       return { ...k, key, m: { ...k.m, key, unit: undefined }, rank: rankOf(data.season, team.id, { key, better: k.m.better }) }
     })
-    const strengths = profile.filter((k) => k.m.better !== 'none' && (k.rank ?? 99) <= 3)
-    const weaknesses = profile.filter((k) => k.m.better !== 'none' && (k.rank ?? 0) >= 10)
+    const strengths = profile.filter((k) => k.m.better !== 'none' && (k.rank ?? 999) <= topCut(data.season.length))
+    const weaknesses = profile.filter((k) => k.m.better !== 'none' && (k.rank ?? 0) >= lowCut(data.season.length))
     // Jogos desta época entre as duas equipas
     const own = teams.find((t) => t.is_own) ?? null
     const h2h = own ? data.games.filter((g) => g.home_team_id === own.id || g.away_team_id === own.id).map((g) =>
-      `${lang === 'en' ? 'R' : 'J'}${g.round ?? '?'} ${g.home.short_name || g.home.name} ${g.home_pts}–${g.away_pts} ${g.away.short_name || g.away.name}`) : []
+      `${roundLabel(g, lang === 'en' ? 'R' : 'J')} ${g.home.short_name || g.home.name} ${g.home_pts}–${g.away_pts} ${g.away.short_name || g.away.name}`) : []
     return { season, games, oppName, players, profile, strengths, weaknesses, teamsCount: data.season.length, own, h2h }
   }, [data, team, teams, lang])
 
@@ -295,11 +301,11 @@ export default function Scouting() {
       const ownRow = own ? data?.season.find((r) => r.team_id === own.id) ?? null : null
       const rec = (r: Row | null) => (r ? `${n(r.wins) ?? 0}–${(n(r.games) ?? 0) - (n(r.wins) ?? 0)}` : '')
       const up = (x: string) => x.toLocaleUpperCase(L.locale)
-      const subtitle = [`LIGA BETCLIC ${String(view.season?.season ?? '')}`.trim(),
-        game ? `${rd}${game.round ?? '?'}` : '', game ? up(fmtDay.format(new Date(game.start_at))) : '',
+      const subtitle = [`${C.name.toUpperCase()} ${String(view.season?.season ?? '')}`.trim(),
+        game?.round ? `${rd}${game.round}` : '', game ? up(fmtDay.format(new Date(game.start_at))) : '',
         game && game.home != null ? up(game.home ? L.home : L.away) : ''].filter(Boolean).join('  •  ')
       const blob = await buildScoutPptx({
-        lang,
+        lang, comp: C,
         us: { name: own?.name ?? 'SL Benfica', short: own?.short_name || 'SLB', row: ownRow, record: rec(ownRow) },
         them: { name: team.name, short: team.short_name || team.name.slice(0, 3), row: view.season, record: rec(view.season), games: view.games.length },
         subtitle, teamKey: field('team', 'key') || notes.team?.sugg?.key || teamKeySuggestion(),
@@ -352,7 +358,7 @@ export default function Scouting() {
     const s = view.season
     const rk = (k: string) => L.ord(n(s?.[k]) ?? 0)
     const lines = [
-      `🔎 *Scouting ${team.name}*${game ? ` · ${rd}${game.round ?? '?'} ${fmtDay.format(new Date(game.start_at))}` : ''}`,
+      `🔎 *Scouting ${team.name}*${game ? ` · ${game.round ? `${rd}${game.round}` : C.name} ${fmtDay.format(new Date(game.start_at))}` : ''}`,
       s ? `${wl(s)} · ${L.attack} ${rk('rk_ortg')} · ${L.defence} ${rk('rk_drtg')} · ${L.pace} ${rk('rk_pace')} (${L.of} ${view.teamsCount})` : '',
       view.strengths.length ? `*${L.strengths}:* ${view.strengths.map((k) => `${statLabel(k.key, lang, k.label)} (${L.ord(k.rank ?? 0)})`).join(', ')}` : '',
       view.weaknesses.length ? `*${L.weaknesses}:* ${view.weaknesses.map((k) => `${statLabel(k.key, lang, k.label)} (${L.ord(k.rank ?? 0)})`).join(', ')}` : '',
@@ -375,19 +381,24 @@ export default function Scouting() {
   return (
     <div className="stats">
       <div className="row no-print stats-toolbar">
-        <select value={teamId} onChange={(e) => setTeamId(e.target.value)} aria-label="Adversário">
+        <select value={`${teamId}|${comp}`} onChange={(e) => { const [id, c] = e.target.value.split('|'); setPick({ teamId: id, comp: Number(c) }) }} aria-label="Adversário">
           {next.length > 0 && (
             <optgroup label="Próximos jogos (agenda)">
               {next.map((g) => (
-                <option key={g.title + g.start_at} value={g.teamId}>
-                  J{g.round ?? '?'} · {fmtDayPt.format(new Date(g.start_at))} · {teams.find((t) => t.id === g.teamId)?.name}{g.home == null ? '' : g.home ? ' (casa)' : ' (fora)'}
+                <option key={g.title + g.start_at} value={`${g.teamId}|${g.comp}`}>
+                  {g.round ? `J${g.round}` : compOf(g.comp).short} · {fmtDayPt.format(new Date(g.start_at))} · {teams.find((t) => t.id === g.teamId)?.name}{g.home == null ? '' : g.home ? ' (casa)' : ' (fora)'}
                 </option>
               ))}
             </optgroup>
           )}
-          <optgroup label="Todas as equipas">
-            {teams.filter((t) => !t.is_own).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </optgroup>
+          {[LIGA, FEC].map((c) => {
+            const list = teams.filter((t) => !t.is_own && t.comps.includes(c))
+            return list.length > 0 && (
+              <optgroup key={c} label={compOf(c).name}>
+                {list.map((t) => <option key={t.id} value={`${t.id}|${c}`}>{t.name}</option>)}
+              </optgroup>
+            )
+          })}
         </select>
         <div className="seg seg-small" role="group" aria-label="Língua do relatório">
           <button className={lang === 'en' ? 'active' : ''} onClick={() => setLang('en')} title="Relatório em inglês">EN</button>
@@ -431,7 +442,7 @@ export default function Scouting() {
         <div className="report card" ref={ref} lang={lang}>
           <div className="rep-head">
             <div className="small muted">
-              Scouting · {L.league}{game ? ` · ${rd}${game.round ?? '?'} · ${fmtDay.format(new Date(game.start_at))} ${fmtTime.format(new Date(game.start_at))}${game.home == null ? '' : game.home ? ` · ${L.home}` : ` · ${L.away}`}` : ''}
+              Scouting · {C.name}{game ? ` · ${game.round ? `${rd}${game.round} · ` : ''}${fmtDay.format(new Date(game.start_at))} ${fmtTime.format(new Date(game.start_at))}${game.home == null ? '' : game.home ? ` · ${L.home}` : ` · ${L.away}`}` : ''}
             </div>
             <div className="rep-score"><b className="scout-name">{team.name}</b></div>
             {view.season && (
@@ -455,12 +466,12 @@ export default function Scouting() {
             </>
           )}
 
-          <h3 className="section-title">{L.profile}</h3>
+          <h3 className="section-title">{L.profile(C)}</h3>
           {view.season && (
             <div className="rep-ranks">
               {view.profile.map((k) => {
                 const rk = k.rank
-                const cls = k.m.better === 'none' ? '' : rk != null && rk <= 3 ? ' rk-top' : rk != null && rk >= 10 ? ' rk-low' : ''
+                const cls = k.m.better === 'none' ? '' : rk != null && rk <= topCut(view.teamsCount) ? ' rk-top' : rk != null && rk >= lowCut(view.teamsCount) ? ' rk-low' : ''
                 const v = n(view.season![k.key])
                 return (
                   <div key={k.rk} className={`rep-rank${cls}`}>
@@ -472,7 +483,7 @@ export default function Scouting() {
               })}
             </div>
           )}
-          <p className="small muted">{L.rankNote}</p>
+          <p className="small muted">{L.rankNote(topCut(view.teamsCount), lowCut(view.teamsCount))}</p>
           <NoteBox value={note('team')} onChange={(v) => setNote('team', v)} placeholder={L.teamNotesPh} />
           <details className="scout-ppt no-export no-print">
             <summary>PowerPoint · mensagem-chave da equipa (faixa vermelha do "us vs them")</summary>
@@ -490,7 +501,7 @@ export default function Scouting() {
               <tbody>
                 {[...view.games].reverse().map((g) => (
                   <tr key={String(g.game_id)}>
-                    <td>{String(g.round ?? '')}</td><td>{view.oppName(g.game_id)}</td>
+                    <td>{roundLabel(g, '')}</td><td>{view.oppName(g.game_id)}</td>
                     <td className="num">{String(g.pts)}–{String(g.opp_pts)}</td>
                     <td className="num">{dec(n(g.poss))}</td><td className="num">{dec(n(g.ortg))}</td><td className="num">{dec(n(g.drtg))}</td>
                     <td className="num">{dec(n(g.efg_pct))}</td><td className="num">{dec(n(g.fg3_pct))}</td><td className="num">{dec(n(g.tov_pct))}</td><td className="num">{dec(n(g.orb_pct))}</td>
@@ -549,9 +560,9 @@ export default function Scouting() {
               </div>
             ))}
           </div>
-          <p className="small muted">{L.footer}</p>
+          <p className="small muted">{L.footer(C)}</p>
           </div>
-          <p className="small muted rep-foot">{L.source}</p>
+          <p className="small muted rep-foot">{L.source(C)}</p>
         </div>
       )}
     </div>

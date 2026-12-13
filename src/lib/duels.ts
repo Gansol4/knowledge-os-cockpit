@@ -1,7 +1,8 @@
 import { n, type Row } from './stats'
 
 // Benfica vs adversário, com as médias da época (view stat_team_season).
-// Em cada linha, a vantagem é de quem está melhor classificado na liga nesse indicador (1.º = melhor de 12).
+// Em cada linha, a vantagem é de quem está melhor classificado na competição nesse indicador (1.º = melhor).
+// Equilibrado: até 1 lugar de diferença em 12 equipas (proporcional nas competições maiores: 4 lugares em 48).
 // Nos duelos (o nosso ataque vs a defesa deles e vice-versa) compara-se a posição de cada lado no seu indicador.
 export type Better = 'high' | 'low' | 'none'
 export type Side = { key: string; better: Better; unit?: '%'; digits?: number }
@@ -60,13 +61,16 @@ export function rankOf(season: Row[], teamId: string, s: Side): number | null {
   return better + 1
 }
 
+export const evenGap = (teams: number) => Math.max(1, Math.round(teams / 12))
+
 export function duels(season: Row[], usId: string, themId: string) {
   const row = (id: string) => season.find((r) => r.team_id === id)
+  const even = evenGap(season.length)
   return GROUPS.map((g) => ({
     title: g.title,
     rows: g.duels.map((d): DuelResult => {
       const usRk = rankOf(season, usId, d.us), themRk = rankOf(season, themId, d.them)
-      const edge = usRk == null || themRk == null ? null : Math.abs(usRk - themRk) <= 1 ? 'even' : usRk < themRk ? 'us' : 'them'
+      const edge = usRk == null || themRk == null ? null : Math.abs(usRk - themRk) <= even ? 'even' : usRk < themRk ? 'us' : 'them'
       return { ...d, usV: n(row(usId)?.[d.us.key]), themV: n(row(themId)?.[d.them.key]), usRk, themRk, edge }
     }),
   }))

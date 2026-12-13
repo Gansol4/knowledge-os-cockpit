@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 
-// Estatística da Liga (FPB → league-stats → views da migration 037).
+// Estatística de jogo (FPB e FIBA → league-stats → views da migration 037). As competições nunca se misturam.
 // Desvio de um jogo = z-score contra os OUTROS jogos da época (o próprio jogo não entra na média).
 // Limiar do Luis: "1 em cada 5 jogos" → |z| ≥ 1,28.
 export const Z_LIMIT = 1.28
@@ -46,6 +46,23 @@ export const PLAYER_METRICS: Metric[] = [
   { key: 'val', label: 'Val', better: 'high', digits: 0, minDiff: 6 },
 ]
 
+// Competições importadas. Na Liga mostra-se a jornada; a FIBA Europe Cup não tem jornada, por isso mostra-se a data.
+export const LIGA = 11440
+export const FEC = 209129
+export type Comp = { id: number; name: string; short: string; inComp: string; inCompEn: string; source: string }
+const COMPS: Record<number, Comp> = {
+  [LIGA]: { id: LIGA, name: 'Liga Betclic', short: 'Liga', inComp: 'na liga', inCompEn: 'in the league', source: 'FPB' },
+  [FEC]: { id: FEC, name: 'FIBA Europe Cup', short: 'Europe Cup', inComp: 'na Europe Cup', inCompEn: 'in the Europe Cup', source: 'FIBA' },
+}
+export const compOf = (id: unknown): Comp => COMPS[Number(id)] ?? COMPS[LIGA]
+const dayMonth = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '?')
+// "J10" na Liga, "07/10" na Europe Cup
+export const roundLabel = (g: { competition?: unknown; round?: unknown; game_date?: unknown }, prefix = 'J') =>
+  Number(g.competition) === FEC ? dayMonth(String(g.game_date ?? '') || null) : `${prefix}${g.round ?? '?'}`
+// Pontos fortes / fracos: melhor e pior quarto das equipas (top 3 e 10.º–12.º numa liga de 12)
+export const topCut = (teams: number) => Math.max(1, Math.round(teams / 4))
+export const lowCut = (teams: number) => teams - topCut(teams) + 1
+
 // Linhas das views (os números podem vir como number ou string)
 export type Row = Record<string, unknown>
 export const n = (v: unknown): number | null => {
@@ -81,7 +98,7 @@ export function fmt(v: number | null, m: Metric) {
 }
 
 export type GameInfo = {
-  id: string; fpb_id: number; round: number | null; game_date: string | null; venue: string | null; periods: { p: string; home: number; away: number }[]
+  id: string; fpb_id: number; competition: number; season: string; round: number | null; game_date: string | null; venue: string | null; periods: { p: string; home: number; away: number }[]
   home_pts: number; away_pts: number; home: { id: string; name: string; short_name: string | null }; away: { id: string; name: string; short_name: string | null }
 }
 
@@ -94,7 +111,7 @@ export async function loadOwnTeam() {
 export async function loadReportData(teamId: string) {
   const [g, t, p, s, pl] = await Promise.all([
     supabase.from('stat_games')
-      .select('id, fpb_id, round, game_date, venue, periods, home_pts, away_pts, home:home_team_id(id, name, short_name), away:away_team_id(id, name, short_name)')
+      .select('id, fpb_id, competition, season, round, game_date, venue, periods, home_pts, away_pts, home:home_team_id(id, name, short_name), away:away_team_id(id, name, short_name)')
       .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`).order('game_date', { ascending: false }),
     supabase.from('stat_team_game_adv').select('*').eq('team_id', teamId),
     supabase.from('stat_player_game_adv').select('*').eq('team_id', teamId),
@@ -135,39 +152,51 @@ export const RANKS: { rk: string; key: string; label: string; m: Metric }[] = [
 ]
 
 // ---------- Scouting do adversário ----------
-export type Team = { id: string; name: string; short_name: string | null; is_own: boolean }
-export type NextGame = { teamId: string; title: string; start_at: string; home: boolean | null; round: number | null }
+// comps: competições em que a equipa tem jogos importados
+export type Team = { id: string; name: string; short_name: string | null; is_own: boolean; comps: number[] }
+export type NextGame = { teamId: string; comp: number; title: string; start_at: string; home: boolean | null; round: number | null }
 
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ')
 
-// Que equipa da liga é o adversário de um evento da agenda (ex: "J10: x VITORIA (C)", "J12: x SCP (F)")
+// Que equipa é o adversário de um evento da agenda (ex: "J10: x VITORIA (C)", "J12: x SCP (F)")
 export function teamFromTitle(title: string, teams: Team[]): Team | null {
   const after = plain(title.split(/\bx\b/i).slice(1).join(' ') || title)
   const words = after.split(/\s+/).filter((w) => w.length >= 3 && !['casa', 'fora'].includes(w))
-  return teams.find((t) => !t.is_own && words.some((w) =>
+  // A equipa com mais palavras em comum (ex: "LANDAU LIONS" não é "Lions de Geneve")
+  const score = (t: Team) => words.filter((w) =>
     (t.short_name && plain(t.short_name).trim() === w) ||
     plain(t.name).split(/\s+/).some((tw) => tw.length >= 4 && (tw.startsWith(w) || w.startsWith(tw))),
-  )) ?? null
+  ).length
+  const best = teams.filter((t) => !t.is_own).map((t) => ({ t, s: score(t) })).sort((a, b) => b.s - a.s)[0]
+  return best?.s ? best.t : null
 }
 
-// Próximos jogos da liga na agenda (títulos "J<n>: …"), com o adversário reconhecido
-export async function loadNextLeagueGames(teams: Team[]): Promise<NextGame[]> {
+// Próximos jogos na agenda (Liga: "J<n>: …"; Europe Cup: "FEC: …"), com o adversário reconhecido
+export async function loadNextGames(teams: Team[]): Promise<NextGame[]> {
   const { data, error } = await supabase.from('events').select('title, start_at, status')
     .eq('event_type', 'Game').neq('status', 'Cancelled').gte('start_at', new Date(Date.now() - 6 * 3_600_000).toISOString())
     .order('start_at').limit(20)
   if (error) throw error
-  return (data ?? []).filter((e) => /^\s*J\s*\d+/i.test(e.title)).flatMap((e) => {
-    const t = teamFromTitle(e.title, teams)
+  return (data ?? []).flatMap((e) => {
+    const comp = /^\s*J\s*\d+/i.test(e.title) ? LIGA : /\bFEC\b|\bFIBA\b|europe cup/i.test(e.title) ? FEC : null
+    if (!comp) return []
+    const t = teamFromTitle(e.title.replace(/\b(FEC|FIBA|Europe|Cup|Jogo)\b/gi, ' '), teams.filter((x) => x.comps.includes(comp)))
     if (!t) return []
     const side = e.title.match(/\((C|F)\)\s*$/i)?.[1]?.toUpperCase()
-    return [{ teamId: t.id, title: e.title, start_at: e.start_at, home: side ? side === 'C' : null, round: Number(e.title.match(/J\s*(\d+)/i)?.[1]) || null }]
+    return [{ teamId: t.id, comp, title: e.title, start_at: e.start_at, home: side ? side === 'C' : null, round: comp === LIGA ? Number(e.title.match(/J\s*(\d+)/i)?.[1]) || null : null }]
   })
 }
 
 export async function loadTeams(): Promise<Team[]> {
-  const { data, error } = await supabase.from('stat_teams').select('id, name, short_name, is_own').order('name')
-  if (error) throw error
-  return (data ?? []) as Team[]
+  const [t, s] = await Promise.all([
+    supabase.from('stat_teams').select('id, name, short_name, is_own').order('name'),
+    supabase.from('stat_team_season').select('team_id, competition'),
+  ])
+  const err = t.error ?? s.error
+  if (err) throw err
+  const comps = new Map<string, number[]>()
+  for (const r of (s.data ?? []) as { team_id: string; competition: number }[]) comps.set(r.team_id, [...new Set([...(comps.get(r.team_id) ?? []), r.competition])])
+  return ((t.data ?? []) as Omit<Team, 'comps'>[]).map((x) => ({ ...x, comps: comps.get(x.id) ?? [] }))
 }
 
 export const SEASON_EXTRA_COLS = 'team_id, opponent_id, season, competition, tov, blk, fg2m, fg2a, fg3a'
@@ -194,18 +223,18 @@ export async function loadPlayerPhoto(path: string | null): Promise<{ data: stri
   }
 }
 
-export async function loadScoutData(teamId: string) {
+export async function loadScoutData(teamId: string, competition: number) {
   const [g, t, p, s, pl, all] = await Promise.all([
-    supabase.from('stat_games').select('id, round, game_date, home_team_id, away_team_id, home_pts, away_pts, home:home_team_id(name, short_name), away:away_team_id(name, short_name)')
-      .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`).order('game_date'),
-    supabase.from('stat_team_game_adv').select('*').eq('team_id', teamId),
-    supabase.from('stat_player_game_adv').select('*').eq('team_id', teamId),
-    supabase.from('stat_team_season').select('*'),
+    supabase.from('stat_games').select('id, competition, round, game_date, home_team_id, away_team_id, home_pts, away_pts, home:home_team_id(name, short_name), away:away_team_id(name, short_name)')
+      .eq('competition', competition).or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`).order('game_date'),
+    supabase.from('stat_team_game_adv').select('*').eq('team_id', teamId).eq('competition', competition),
+    supabase.from('stat_player_game_adv').select('*').eq('team_id', teamId).eq('competition', competition),
+    supabase.from('stat_team_season').select('*').eq('competition', competition),
     // altura e nacionalidade (migration 040) e fotografia (041); sem elas, só id e nome
     supabase.from('stat_players').select('id, name, team_id, height_cm, nationality, photo_url, photo_path').eq('team_id', teamId)
       .then((r) => (r.error ? supabase.from('stat_players').select('id, name, team_id, height_cm, nationality').eq('team_id', teamId) : r))
       .then((r) => (r.error ? supabase.from('stat_players').select('id, name, team_id').eq('team_id', teamId) : r)),
-    supabase.from('stat_team_game_adv').select(SEASON_EXTRA_COLS),
+    supabase.from('stat_team_game_adv').select(SEASON_EXTRA_COLS).eq('competition', competition),
   ])
   const err = g.error ?? t.error ?? p.error ?? s.error ?? pl.error ?? all.error
   if (err) throw err

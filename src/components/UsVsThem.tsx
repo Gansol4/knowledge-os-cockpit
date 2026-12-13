@@ -1,5 +1,5 @@
 import { type Row } from '../lib/stats'
-import { duels, type Side } from '../lib/duels'
+import { duels, evenGap, type Side } from '../lib/duels'
 import { T, duelText, type Lang } from '../lib/scoutText'
 
 export default function UsVsThem({ season, us, them, h2h, lang = 'pt' }: {
@@ -39,7 +39,7 @@ export default function UsVsThem({ season, us, them, h2h, lang = 'pt' }: {
           })}
         </div>
       ))}
-      <p className="small muted">{L.edgeNote(season.length)}</p>
+      <p className="small muted">{L.edgeNote(season.length, evenGap(season.length))}</p>
     </div>
   )
 }
