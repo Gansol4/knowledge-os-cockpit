@@ -57,7 +57,7 @@ const COMPS: Record<number, Comp> = {
 export const compOf = (id: unknown): Comp => COMPS[Number(id)] ?? COMPS[LIGA]
 const dayMonth = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '?')
 // "J10" na Liga, "07/10" na Europe Cup
-export const roundLabel = (g: { competition?: unknown; round?: unknown; game_date?: unknown }, prefix = 'J') =>
+export const roundLabel = (g: Row | GameInfo, prefix = 'J') =>
   Number(g.competition) === FEC ? dayMonth(String(g.game_date ?? '') || null) : `${prefix}${g.round ?? '?'}`
 // Pontos fortes / fracos: melhor e pior quarto das equipas (top 3 e 10.º–12.º numa liga de 12)
 export const topCut = (teams: number) => Math.max(1, Math.round(teams / 4))
