@@ -358,3 +358,7 @@ td.up, td.down { color: var(--text); }
 .ppt-import .ppt-change > div { margin: 2px 0 2px 10px; }
 .ppt-del { color: #b42318; text-decoration: line-through; }
 .ppt-add { color: #067647; }
+
+/* Sessões sem GPS: minutos que se podem corrigir */
+.linklike { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline dotted; cursor: pointer; }
+.min-input { width: 4.5em; }

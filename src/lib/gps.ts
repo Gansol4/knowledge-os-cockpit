@@ -39,6 +39,22 @@ export const COLORS: Record<SessionColor, { label: string; short: string; desc: 
   game: { label: 'Jogo', short: 'J', desc: 'jogo' },
 }
 
+// Sessões sem GPS (migration 051): estimadas (jogos e treinos fora) ou em falta (sem base para estimar)
+export type Estimate = {
+  person_id: string
+  session_date: string
+  kind: 'training' | 'game'
+  away: boolean
+  label: string
+  status: 'estimated' | 'missing'
+  minutes: number | null
+  aal: number | null
+  jumps: number | null
+  hsr: number | null
+  distance: number | null
+  basis: string
+}
+
 export type GpsAlert = { person_id: string; person_name: string; ref_date: string; level: 'red' | 'yellow'; rule: string; message: string; health: string | null }
 
 export type HealthMark = { id: string; title: string; day: string; status: string }
@@ -54,6 +70,8 @@ export type Week = {
   ratioAal: number | null // carga da semana ÷ média das 4 semanas anteriores com dados
   ratioJumps: number | null
   marks: HealthMark[]
+  estimated: number // sessões estimadas incluídas nos totais
+  missing: number // sessões sem dados nem estimativa
 }
 
 const COLS_046 = ', intensity_pct, color'
@@ -95,16 +113,48 @@ export async function loadAlerts(personId?: string): Promise<GpsAlert[]> {
   return ((data ?? []) as GpsAlert[]).sort((a, b) => Number(b.level === 'red') - Number(a.level === 'red'))
 }
 
+// Estimativas das sessões sem GPS; [] se a migration 051 ainda não correu
+export async function loadEstimates(personId?: string): Promise<Estimate[]> {
+  const { data, error } = await supabase.rpc('gps_estimates', personId ? { p_person: personId } : {})
+  if (error) return []
+  return ((data ?? []) as any[]).map((e) => {
+    const o = { ...e }
+    for (const k of ['minutes', 'aal', 'jumps', 'hsr', 'distance']) o[k] = o[k] == null ? null : Number(o[k])
+    return o as Estimate
+  })
+}
+
+// Minutos escritos à mão (jogos europeus…); 0 = não jogou; null = volta à estimativa automática
+export async function saveMinutes(e: Pick<Estimate, 'person_id' | 'session_date' | 'kind'>, minutes: number | null): Promise<string | null> {
+  const key = { person_id: e.person_id, session_date: e.session_date, kind: e.kind }
+  const { error } =
+    minutes == null
+      ? await supabase.from('gps_minutes').delete().match(key)
+      : await supabase.from('gps_minutes').upsert({ ...key, minutes }, { onConflict: 'person_id,session_date,kind' })
+  return error?.message ?? null
+}
+
+type Load = { session_date: string; kind: 'training' | 'game'; aal: number | null; jumps: number | null }
+const estimated = (e: Estimate[]) => e.filter((x) => x.status === 'estimated')
+
 // Últimos 7 dias até ao dia d vs média dos 4 blocos de 7 dias anteriores com 2 ou mais sessões (igual aos alertas)
-export function rolling(sessions: GpsSession[], d: string) {
+export function rolling(measured: GpsSession[], d: string, est: Estimate[] = []) {
+  const sessions: Load[] = [...measured, ...estimated(est)]
   const diff = (x: string) => Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(x + 'T12:00:00Z')) / 86_400_000)
   const acute = sessions.filter((s) => diff(s.session_date) >= 0 && diff(s.session_date) < 7)
-  const blocks = new Map<number, GpsSession[]>()
+  // sessões em falta por bloco: com 2 ou mais, o bloco não serve (nem para o rácio atual, nem para a média)
+  const miss = new Map<number, number>()
+  for (const e of est) {
+    const n = diff(e.session_date)
+    if (e.status === 'missing' && n >= 0) miss.set(Math.floor(n / 7), (miss.get(Math.floor(n / 7)) ?? 0) + 1)
+  }
+  const incomplete = (miss.get(0) ?? 0) >= 2
+  const blocks = new Map<number, Load[]>()
   for (const s of sessions) {
     const k = Math.floor(diff(s.session_date) / 7)
     if (k >= 1 && k <= 4) blocks.set(k, [...(blocks.get(k) ?? []), s])
   }
-  const b = [...blocks.values()].filter((x) => x.length >= 2) // menos de 2 sessões = falta de dados, não conta
+  const b = [...blocks.entries()].filter(([k, x]) => x.length >= 2 && (miss.get(k) ?? 0) < 2).map(([, x]) => x) // menos de 2 sessões = falta de dados, não conta
   const chron = b.length >= 2 ? b.reduce((t, x) => t + sum(x, 'aal'), 0) / b.length : null
   const chronJ = b.length >= 2 ? b.reduce((t, x) => t + sum(x, 'jumps'), 0) / b.length : null
   const aal = sum(acute, 'aal')
@@ -114,8 +164,11 @@ export function rolling(sessions: GpsSession[], d: string) {
     aal,
     jumps,
     games: acute.filter((s) => s.kind === 'game').length,
-    ratio: chron ? aal / chron : null,
-    ratioJumps: chronJ ? jumps / chronJ : null,
+    ratio: chron && !incomplete ? aal / chron : null,
+    ratioJumps: chronJ && !incomplete ? jumps / chronJ : null,
+    incomplete,
+    missing: miss.get(0) ?? 0,
+    estimated: estimated(est).filter((e) => diff(e.session_date) >= 0 && diff(e.session_date) < 7).length,
   }
 }
 
@@ -147,33 +200,38 @@ const addDays = (day: string, n: number) => {
   return d.toISOString().slice(0, 10)
 }
 
-const sum = (a: GpsSession[], k: keyof GpsSession) => a.reduce((s, x) => s + (Number(x[k]) || 0), 0)
+const sum = <T,>(a: T[], k: keyof T) => a.reduce((s, x) => s + (Number(x[k]) || 0), 0)
 
 // Semanas seguidas (segunda a domingo) do primeiro dado até à semana da última sessão; semanas sem dados ficam vazias
-export function buildWeeks(sessions: GpsSession[], marks: HealthMark[]): Week[] {
+export function buildWeeks(sessions: GpsSession[], marks: HealthMark[], est: Estimate[] = []): Week[] {
   if (!sessions.length) return []
   const first = mondayOf(sessions[0].session_date)
   const last = mondayOf(sessions[sessions.length - 1].session_date)
   const weeks: Week[] = []
   for (let w = first; w <= last; w = addDays(w, 7)) {
     const ss = sessions.filter((s) => mondayOf(s.session_date) === w)
+    const inWeek = est.filter((e) => mondayOf(e.session_date) === w)
+    const es = estimated(inWeek)
     weeks.push({
       start: w,
       sessions: ss,
-      games: ss.filter((s) => s.kind === 'game').length,
-      aal: Math.round(sum(ss, 'aal')),
-      jumps: sum(ss, 'jumps'),
-      distance: sum(ss, 'distance'),
-      hsr: sum(ss, 'hsr'),
+      games: ss.filter((s) => s.kind === 'game').length + es.filter((e) => e.kind === 'game').length,
+      aal: Math.round(sum(ss, 'aal') + sum(es, 'aal')),
+      jumps: sum(ss, 'jumps') + sum(es, 'jumps'),
+      distance: sum(ss, 'distance') + sum(es, 'distance'),
+      hsr: sum(ss, 'hsr') + sum(es, 'hsr'),
+      estimated: es.length,
+      missing: inWeek.length - es.length,
       ratioAal: null,
       ratioJumps: null,
       marks: marks.filter((m) => mondayOf(m.day) === w),
     })
   }
   // Rácio: semana ÷ média das 4 semanas anteriores com 2 ou mais sessões (menos = falta de registo, não descanso)
+  const count = (w: Week) => w.sessions.length + w.estimated
   weeks.forEach((wk, i) => {
-    if (!wk.sessions.length) return
-    const prev = weeks.slice(0, i).filter((x) => x.sessions.length >= 2).slice(-4)
+    if (!count(wk) || wk.missing >= 2) return
+    const prev = weeks.slice(0, i).filter((x) => count(x) >= 2 && x.missing < 2).slice(-4)
     if (prev.length < 2) return
     const ca = prev.reduce((s, x) => s + x.aal, 0) / prev.length
     const cj = prev.reduce((s, x) => s + x.jumps, 0) / prev.length
@@ -184,7 +242,8 @@ export function buildWeeks(sessions: GpsSession[], marks: HealthMark[]): Week[] 
 }
 
 export type RatioLevel = { cls: string; label: string }
-export function ratioLevel(r: number | null): RatioLevel {
+export function ratioLevel(r: number | null, incomplete = false): RatioLevel {
+  if (incomplete) return { cls: 'neutral', label: 'Dados incompletos' }
   if (r == null) return { cls: 'neutral', label: 'Sem base' }
   if (r < 0.8) return { cls: 'low', label: 'Abaixo do habitual' }
   if (r <= 1.3) return { cls: 'ok', label: 'Normal' }

@@ -48,21 +48,34 @@ export default function GpsProfile({ personId, open }: { personId: string; open?
   const [sessions, setSessions] = useState<G.GpsSession[] | null>(null)
   const [marks, setMarks] = useState<G.HealthMark[]>([])
   const [alerts, setAlerts] = useState<G.GpsAlert[]>([])
+  const [est, setEst] = useState<G.Estimate[]>([])
   const [hover, setHover] = useState<number | null>(null)
 
   useEffect(() => {
     setSessions(null)
+    setEst([])
+    G.loadEstimates(personId).then(setEst)
     G.loadGps(personId).then(setSessions)
     G.loadHealthMarks(personId).then(setMarks).catch(() => setMarks([]))
     G.loadAlerts(personId).then(setAlerts)
   }, [personId])
 
-  const weeks = useMemo(() => G.buildWeeks(sessions ?? [], marks), [sessions, marks])
+  // Depois de mudar os minutos de uma sessão: estimativas e alertas novos
+  async function changeMinutes(e: G.Estimate, minutes: number | null) {
+    const err = await G.saveMinutes(e, minutes)
+    if (err) return err
+    const [ne, na] = await Promise.all([G.loadEstimates(personId), G.loadAlerts(personId)])
+    setEst(ne)
+    setAlerts(na)
+    return null
+  }
+
+  const weeks = useMemo(() => G.buildWeeks(sessions ?? [], marks, est), [sessions, marks, est])
   if (!sessions || sessions.length === 0) return null
 
   const lastDay = sessions[sessions.length - 1].session_date
-  const r7 = G.rolling(sessions, lastDay)
-  const lvl = G.ratioLevel(r7.ratio)
+  const r7 = G.rolling(sessions, lastDay, est)
+  const lvl = G.ratioLevel(r7.ratio, r7.incomplete)
   const games = sessions.filter((s) => s.kind === 'game')
   const trainings = sessions.filter((s) => s.kind === 'training')
   const h = hover != null ? weeks[hover] : null
@@ -79,11 +92,13 @@ export default function GpsProfile({ personId, open }: { personId: string; open?
       <p className="muted small">
         Últimos 7 dias até {dm(lastDay)} (última sessão). O rácio compara a carga desses 7 dias com a média dos 4 blocos de 7 dias
         anteriores com 2 ou mais sessões (menos é tratado como falta de dados): acima de 1,3 é uma subida brusca, acima de 1,5 muito brusca.
+        {r7.estimated > 0 && ` Inclui ${r7.estimated} ${r7.estimated === 1 ? 'sessão estimada' : 'sessões estimadas'} (fora, sem GPS).`}
+        {r7.incomplete && ` Há ${r7.missing} sessões sem dados nestes 7 dias, por isso o rácio não é calculado.`}
       </p>
       <div className="tiles">
         <Tile label="Carga (AAL)" value={G.fmtNum(r7.aal)} note={ratioNote(r7.ratio)} />
         <Tile label="Saltos" value={G.fmtNum(r7.jumps)} note={ratioNote(r7.ratioJumps)} />
-        <Tile label="Sessões" value={String(r7.sessions.length)} note={r7.games ? `${r7.games} jogo(s)` : 'sem jogos'} />
+        <Tile label="Sessões" value={String(r7.sessions.length)} note={`${r7.games ? `${r7.games} jogo(s)` : 'sem jogos'}${r7.estimated ? ` · ${r7.estimated} est.` : ''}`} />
         <div className="tile">
           <span className="tile-label">Rácio de carga</span>
           <span className="tile-value">{G.fmtNum(r7.ratio, 2)}</span>
@@ -92,6 +107,7 @@ export default function GpsProfile({ personId, open }: { personId: string; open?
       </div>
 
       <RecentSessions sessions={sessions} />
+      <NoGps est={est} onChange={changeMinutes} />
 
       <h4>Por semana (segunda a domingo)</h4>
       <div className="legend small">
@@ -106,11 +122,11 @@ export default function GpsProfile({ personId, open }: { personId: string; open?
         {h ? (
           <>
             <b>Semana de {dm(h.start)}</b>
-            {h.sessions.length === 0 ? (
+            {h.sessions.length + h.estimated === 0 ? (
               <span className="muted"> · sem dados</span>
             ) : (
               <>
-                {' '}· {h.sessions.length} sessões{h.games ? ` (${h.games} jogo${h.games > 1 ? 's' : ''})` : ''} · carga {G.fmtNum(h.aal)}
+                {' '}· {h.sessions.length + h.estimated} sessões{h.estimated ? `, ${h.estimated} est.` : ''}{h.games ? ` (${h.games} jogo${h.games > 1 ? 's' : ''})` : ''} · carga {G.fmtNum(h.aal)}
                 {h.ratioAal != null && ` (rácio ${G.fmtNum(h.ratioAal, 2)})`} · {G.fmtNum(h.jumps)} saltos
                 {h.ratioJumps != null && ` (rácio ${G.fmtNum(h.ratioJumps, 2)})`} · {G.fmtNum(h.distance)} m · {G.fmtNum(h.hsr)} m &gt; 18 km/h
               </>
@@ -212,7 +228,7 @@ function WeekBars(props: {
         {hover != null && <rect className="hover-band" x={M.left + band * hover} y={M.top} width={band} height={ih} />}
         {weeks.map((w, i) => {
           const v = value(w)
-          if (!w.sessions.length || v <= 0) return null
+          if (v <= 0) return null
           const top = y(v)
           const x0 = xc(i) - bw / 2
           const r = Math.min(4, bw / 2, M.top + ih - top)
@@ -312,6 +328,61 @@ function LastSession({ sessions }: { sessions: G.GpsSession[] }) {
         </table>
       </div>
       <p className="muted small">A negrito: diferenças de 25% ou mais face à média.</p>
+    </>
+  )
+}
+
+// Sessões sem GPS: carga estimada (jogos e treinos fora) e minutos que se podem corrigir
+function NoGps({ est, onChange }: { est: G.Estimate[]; onChange: (e: G.Estimate, minutes: number | null) => Promise<string | null> }) {
+  const [edit, setEdit] = useState<string | null>(null)
+  const [value, setValue] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  if (!est.length) return null
+  const key = (e: G.Estimate) => e.session_date + e.kind
+  async function save(e: G.Estimate, minutes: number | null) {
+    if (minutes != null && (!Number.isFinite(minutes) || minutes < 0)) return setError('Escreve um número de minutos.')
+    const err = await onChange(e, minutes)
+    setError(err)
+    if (!err) setEdit(null)
+  }
+  return (
+    <>
+      <h4>Sessões sem GPS</h4>
+      <p className="muted small">
+        Jogos: carga média dele em jogo, ajustada aos minutos jogados. Treinos fora: um treino leve típico dele. Entram nos totais e nos rácios, sem cor. Quando
+        chegam os dados reais, a estimativa desaparece. Toca nos minutos para os corrigir (0 = não jogou ou não treinou).
+      </p>
+      {error && <p className="error small">{error}</p>}
+      <div className="table-wrap">
+        <table className="data gps-table">
+          <thead>
+            <tr><th>Dia</th><th>Sessão</th><th className="num">Min</th><th className="num">Carga</th><th className="num">Saltos</th><th>Base</th></tr>
+          </thead>
+          <tbody>
+            {est.slice(-10).reverse().map((e) => (
+              <tr key={key(e)}>
+                <td>{dm(e.session_date)}</td>
+                <td>{e.kind === 'game' ? 'Jogo' : 'Treino'}{e.away ? ' fora' : ''}{e.kind === 'game' ? ` · ${e.label}` : ''}</td>
+                <td className="num">
+                  {edit === key(e) ? (
+                    <form className="row" onSubmit={(ev) => { ev.preventDefault(); save(e, value.trim() ? Number(value.replace(',', '.')) : null) }}>
+                      <input className="min-input" inputMode="decimal" autoFocus aria-label="Minutos" value={value} onChange={(ev) => setValue(ev.target.value)} />
+                      <button type="submit">OK</button>
+                    </form>
+                  ) : (
+                    <button className="linklike" onClick={() => { setEdit(key(e)); setValue(e.minutes != null ? String(Math.round(e.minutes)) : ''); setError(null) }}>
+                      {e.minutes != null ? G.fmtNum(e.minutes) : 'indicar'}
+                    </button>
+                  )}
+                </td>
+                <td className="num">{e.aal != null ? `~${G.fmtNum(e.aal)}` : '–'}</td>
+                <td className="num">{e.jumps != null ? `~${G.fmtNum(e.jumps)}` : '–'}</td>
+                <td className="muted">{e.status === 'missing' ? `em falta: ${e.basis}` : e.basis}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   )
 }

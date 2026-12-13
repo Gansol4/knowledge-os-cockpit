@@ -14,12 +14,14 @@ export default function ExternalLoad() {
   const [mode, setMode] = useState<'team' | 'session' | 'athlete'>('team')
   const [sessions, setSessions] = useState<G.TeamSession[] | null>(null)
   const [alerts, setAlerts] = useState<G.GpsAlert[]>([])
+  const [est, setEst] = useState<G.Estimate[]>([])
   const [personId, setPersonId] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     G.loadAllGps().then((s) => (s ? setSessions(s) : setError('Ainda não há dados de GPS (migração 045 por correr?).')))
     G.loadAlerts().then(setAlerts)
+    G.loadEstimates().then(setEst)
   }, [])
 
   const athletes = useMemo<Athlete[]>(() => {
@@ -29,10 +31,10 @@ export default function ExternalLoad() {
     return [...by.entries()]
       .map(([id, ss]) => {
         const lastDay = ss[ss.length - 1].session_date
-        return { id, name: ss[0].person_name, sessions: ss, lastDay, r7: G.rolling(ss, lastDay), alerts: alerts.filter((a) => a.person_id === id) }
+        return { id, name: ss[0].person_name, sessions: ss, lastDay, r7: G.rolling(ss, lastDay, est.filter((e) => e.person_id === id)), alerts: alerts.filter((a) => a.person_id === id) }
       })
       .sort((a, b) => sev(b) - sev(a) || (b.r7.ratio ?? 0) - (a.r7.ratio ?? 0) || a.name.localeCompare(b.name))
-  }, [sessions, alerts])
+  }, [sessions, alerts, est])
 
   function openAthlete(id: string) {
     setPersonId(id)
@@ -82,7 +84,7 @@ function Team({ athletes, onOpen }: { athletes: Athlete[]; onOpen: (id: string) 
       <h3>Atletas</h3>
       <p className="muted small">
         Últimos 7 dias até à última sessão de cada atleta. Rácio = carga desses 7 dias ÷ média dos 4 blocos de 7 dias anteriores com 2 ou mais sessões (acima de 1,3
-        é uma subida brusca). Toca num atleta para ver o perfil.
+        é uma subida brusca). «est.» = jogos e treinos fora, sem GPS, com carga estimada. Toca num atleta para ver o perfil.
       </p>
       <div className="table-wrap">
         <table className="data gps-table load-team">
@@ -94,12 +96,12 @@ function Team({ athletes, onOpen }: { athletes: Athlete[]; onOpen: (id: string) 
           </thead>
           <tbody>
             {athletes.map((a) => {
-              const lvl = G.ratioLevel(a.r7.ratio)
+              const lvl = G.ratioLevel(a.r7.ratio, a.r7.incomplete)
               return (
                 <tr key={a.id} className="clickable" onClick={() => onOpen(a.id)}>
                   <td><b>{a.name}</b></td>
                   <td>{dm(a.lastDay)}</td>
-                  <td className="num">{G.fmtNum(a.r7.aal)}</td>
+                  <td className="num">{G.fmtNum(a.r7.aal)}{a.r7.estimated > 0 && <span className="muted" title="Sessões sem GPS com carga estimada"> ({a.r7.estimated} est.)</span>}</td>
                   <td><span className={`lvl lvl-${lvl.cls}`}>{G.fmtNum(a.r7.ratio, 2)} · {lvl.label}</span></td>
                   <td className="num">{G.fmtNum(a.r7.jumps)}{a.r7.ratioJumps != null && <span className="muted"> ({G.fmtNum(a.r7.ratioJumps, 2)})</span>}</td>
                   <td>
