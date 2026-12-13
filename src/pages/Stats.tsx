@@ -6,9 +6,16 @@ import {
   RANKS, compOf, roundLabel, topCut, type Dev, type Metric, type Row, type GameInfo,
 } from '../lib/stats'
 
+import type { Lang } from '../lib/scoutText'
+import { R as RT, teamLabel, playerLabel, hintOf, diffText } from '../lib/reportText'
+
+const LANG_KEY = 'report:lang'
 type Data = Awaited<ReturnType<typeof loadReportData>>
-const fmtDate = new Intl.DateTimeFormat('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
-const dateLabel = (d: string | null) => (d ? fmtDate.format(new Date(d + 'T12:00:00')) : '')
+const dateLabel = (d: string | null, locale: string) =>
+  d ? new Intl.DateTimeFormat(locale, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(d + 'T12:00:00')) : ''
+// Seta = sentido do número (subiu/desceu face à média); cor = melhor ou pior para nós
+const tone = (gz: number | null, better: string) => (better === 'none' || !gz ? 'muted' : gz > 0 ? 'up' : 'down')
+const arrowOf = (d: Dev) => ((d.value ?? 0) >= (d.mean ?? 0) ? '▲' : '▼')
 
 type TeamDev = { m: Metric; d: Dev; gz: number | null }
 type PlayerLine = { id: string; name: string; starter: boolean; number: string; row: Row; devs: Record<string, Dev> }
@@ -35,6 +42,8 @@ function PostGame() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'pt'))
+  const setLang = (l: Lang) => { setLangState(l); localStorage.setItem(LANG_KEY, l) }
   const reportRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -52,14 +61,14 @@ function PostGame() {
     })()
   }, [])
 
-  const report = useMemo(() => (data && own && gameId ? buildReport(data, own.id, gameId) : null), [data, own, gameId])
+  const report = useMemo(() => (data && own && gameId ? buildReport(data, own.id, gameId, lang) : null), [data, own, gameId, lang])
 
   async function shareImage() {
     if (!reportRef.current || !report) return
     setBusy(true)
     setMsg(null)
     try {
-      setMsg(await shareElementAsImage(reportRef.current, `relatorio-${roundLabel(report.game).replace('/', '-')}-${report.opp.short_name || report.opp.name}.png`, report.title))
+      setMsg(await shareElementAsImage(reportRef.current, `relatorio-${roundLabel(report.game).replace('/', '-')}-${report.opp.short_name || report.opp.name}${lang === 'en' ? '-en' : ''}.png`, report.title))
     } catch (e) {
       setMsg(`Não consegui gerar a imagem: ${e instanceof Error ? e.message : e}`)
     } finally {
@@ -70,7 +79,7 @@ function PostGame() {
   async function copySummary() {
     if (!report) return
     await navigator.clipboard.writeText(report.text)
-    setMsg('Resumo copiado — cola no WhatsApp.')
+    setMsg(lang === 'en' ? 'Resumo em inglês copiado — cola no WhatsApp.' : 'Resumo copiado — cola no WhatsApp.')
   }
 
   if (error) return <p className="error">{error}</p>
@@ -87,6 +96,10 @@ function PostGame() {
             </option>
           ))}
         </select>
+        <div className="seg seg-small" role="group" aria-label="Língua do relatório">
+          <button className={lang === 'pt' ? 'active' : ''} onClick={() => setLang('pt')} title="Relatório em português">PT</button>
+          <button className={lang === 'en' ? 'active' : ''} onClick={() => setLang('en')} title="Relatório em inglês">EN</button>
+        </div>
         <button className="primary" disabled={busy || !report} onClick={shareImage}>{busy ? 'A gerar…' : 'Partilhar imagem'}</button>
         <button disabled={!report} onClick={copySummary}>Copiar resumo</button>
         <button className="ghost" onClick={() => window.print()}>PDF</button>
@@ -97,7 +110,8 @@ function PostGame() {
   )
 }
 
-function buildReport(data: Data, ownId: string, gameId: string) {
+function buildReport(data: Data, ownId: string, gameId: string, lang: Lang) {
+  const L = RT(lang)
   const game = data.games.find((g) => g.id === gameId)!
   const home = game.home.id === ownId
   const opp = home ? game.away : game.home
@@ -142,23 +156,28 @@ function buildReport(data: Data, ownId: string, gameId: string) {
   const seasonRows = data.season.filter(same)
   const season = seasonRows.find((s) => s.team_id === ownId)
   const teams = seasonRows.length
-  const result = ourPts > oppPts ? 'Vitória' : ourPts < oppPts ? 'Derrota' : 'Empate'
+  const result = ourPts > oppPts ? L.win : ourPts < oppPts ? L.loss : L.draw
   const title = `${us.name} ${ourPts}–${oppPts} ${opp.name}`
   const flagged = team.filter((t) => t.d.z != null && Math.abs(t.d.z) >= Z_LIMIT)
 
-  const arrow = (gz: number | null, better: string) => (better === 'none' ? '•' : (gz ?? 0) >= 0 ? '▲' : '▼')
+  // Resumo copiado (sem cores no texto): 🟢 melhor, 🔴 pior, ⚪ só informativo
+  const dot = (gz: number, better: string) => (better === 'none' ? '⚪' : gz >= 0 ? '🟢' : '🔴')
+  const cmp = (d: Dev, m: Metric) => `${fmt(d.value, m, L.locale)} (${L.avg} ${fmt(d.mean, m, L.locale)})`
   const text = [
     `🏀 *${title}*`,
-    `${comp.name} · ${game.round ? `J${game.round} · ` : ''}${dateLabel(game.game_date)} · ${home ? 'casa' : 'fora'} · ${result}`,
+    `${comp.name} · ${game.round ? `${L.round}${game.round} · ` : ''}${dateLabel(game.game_date, L.locale)} · ${(home ? L.home : L.away).toLowerCase()} · ${result}`,
     '',
-    flagged.length ? '*Fora da média (coletivo):*' : '*Sem desvios grandes no coletivo.*',
-    ...flagged.slice(0, 6).map((t) => `${arrow(t.gz, t.m.better)} ${t.m.label}: ${fmt(t.d.value, t.m)} (média ${fmt(t.d.mean, t.m)})`),
-    ...(playerFlags.length ? ['', '*Individual:*'] : []),
-    ...playerFlags.slice(0, 6).map((x) => `${arrow(goodZ(x.d.z!, x.m.better), x.m.better)} ${x.p.name}: ${x.m.label} ${fmt(x.d.value, x.m)} (média ${fmt(x.d.mean, x.m)})`),
-    ...(season ? ['', `*N${comp.inComp.slice(1)}:* net rating ${n(season.rk_netrtg)}.º, ataque ${n(season.rk_ortg)}.º, defesa ${n(season.rk_drtg)}.º (de ${teams})`] : []),
+    flagged.length ? `*${L.tTeam}:*` : `*${L.tNone}*`,
+    ...flagged.slice(0, 6).map((t) => {
+      const x = diffText(t.m.key, t.d.value, t.d.mean, L.locale)
+      return `${dot(t.gz ?? 0, t.m.better)} ${teamLabel(t.m, lang)}: ${cmp(t.d, t.m)}${x ? ` ${x.text}` : ''}`
+    }),
+    ...(playerFlags.length ? ['', `*${L.tInd}:*`] : []),
+    ...playerFlags.slice(0, 6).map((x) => `${dot(goodZ(x.d.z!, x.m.better), x.m.better)} ${x.p.name}: ${playerLabel(x.m, lang)} ${cmp(x.d, x.m)}`),
+    ...(season ? ['', L.tRanks(comp, L.ord(n(season.rk_netrtg)), L.ord(n(season.rk_ortg)), L.ord(n(season.rk_drtg)), teams)] : []),
   ].join('\n')
 
-  return { game, comp, home, us, opp, ourPts, oppPts, result, title, team, players, playerFlags, season, teams, others: others.length, text }
+  return { lang, game, comp, home, us, opp, ourPts, oppPts, result, title, team, players, playerFlags, season, teams, others: others.length, text }
 }
 const shots = (r: Row) => (n(r.fg2a) ?? 0) + (n(r.fg3a) ?? 0) + (n(r.fta) ?? 0)
 
@@ -166,11 +185,13 @@ type R = NonNullable<ReturnType<typeof buildReport>>
 
 function Report({ r, innerRef }: { r: R; innerRef: React.RefObject<HTMLDivElement | null> }) {
   const g: GameInfo = r.game
+  const { lang } = r
+  const L = RT(lang)
   return (
-    <div className="report card" ref={innerRef}>
+    <div className="report card" ref={innerRef} lang={lang}>
       <div className="rep-head">
         <div className="small muted">
-          {r.comp.name}{g.round ? ` · J${g.round}` : ''} · {dateLabel(g.game_date)} · {r.home ? 'Casa' : 'Fora'}
+          {r.comp.name}{g.round ? ` · ${L.round}${g.round}` : ''} · {dateLabel(g.game_date, L.locale)} · {r.home ? L.home : L.away}
         </div>
         <div className="rep-score">
           <span>{g.home.name}</span>
@@ -184,27 +205,28 @@ function Report({ r, innerRef }: { r: R; innerRef: React.RefObject<HTMLDivElemen
         )}
       </div>
 
-      <h3 className="section-title">O que fugiu à média</h3>
+      <h3 className="section-title">{L.devTitle}</h3>
       <p className="small muted rep-note">
-        Este jogo comparado com os outros {r.others} jogos da época {r.comp.inComp}. Destaque quando o desvio acontece só em ~1 jogo em cada 5 (|z| ≥ 1,28).
+        {L.devNote(r.others, r.comp)}
       </p>
       <div className="legend small">
-        <span className="legend-item"><span className="swatch s1" /> melhor que a média</span>
-        <span className="legend-item"><span className="swatch s2" /> pior que a média</span>
-        <span className="legend-item"><span className="swatch neutral" /> só informativo</span>
+        <span className="legend-item"><span className="swatch s1" /> {L.better}</span>
+        <span className="legend-item"><span className="swatch s2" /> {L.worse}</span>
+        <span className="legend-item"><span className="swatch neutral" /> {L.info}</span>
+        <span className="legend-item"><span className="swatch calm" /> {L.calm}</span>
       </div>
-      <DevChart rows={r.team} />
+      <DevChart rows={r.team} lang={lang} />
 
       {r.playerFlags.length > 0 && (
         <>
-          <h3 className="section-title">Destaques individuais</h3>
+          <h3 className="section-title">{L.flags}</h3>
           <ul className="rep-flags">
             {r.playerFlags.map((x, i) => {
               const gz = goodZ(x.d.z!, x.m.better)
               return (
                 <li key={i}>
-                  <span className={gz >= 0 ? 'up' : 'down'}>{gz >= 0 ? '▲' : '▼'}</span> <b>{x.p.name}</b> — {x.m.label} {fmt(x.d.value, x.m)}{' '}
-                  <span className="muted">(média {fmt(x.d.mean, x.m)} em {x.d.games} jogos)</span>
+                  <span className={gz >= 0 ? 'up' : 'down'}>{arrowOf(x.d)}</span> <b>{x.p.name}</b> — {playerLabel(x.m, lang)} {fmt(x.d.value, x.m, L.locale)}{' '}
+                  <span className="muted">({L.avg} {fmt(x.d.mean, x.m, L.locale)} {L.inGames(x.d.games)})</span>
                 </li>
               )
             })}
@@ -212,13 +234,13 @@ function Report({ r, innerRef }: { r: R; innerRef: React.RefObject<HTMLDivElemen
         </>
       )}
 
-      <h3 className="section-title">Jogadores</h3>
+      <h3 className="section-title">{L.players}</h3>
       <div className="table-wrap">
         <table className="data rep-players">
           <thead>
             <tr>
-              <th>Jogador</th>
-              {PLAYER_METRICS.map((m) => <th key={m.key} className="num">{m.label}</th>)}
+              <th>{L.player}</th>
+              {PLAYER_METRICS.map((m) => <th key={m.key} className="num">{playerLabel(m, lang)}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -231,8 +253,8 @@ function Report({ r, innerRef }: { r: R; innerRef: React.RefObject<HTMLDivElemen
                   const gz = d.z == null ? 0 : goodZ(d.z, m.better)
                   return (
                     <td key={m.key} className={`num${flag ? (gz >= 0 ? ' up' : ' down') : ''}`}
-                      title={d.mean != null ? `média ${fmt(d.mean, m)} em ${d.games} jogos` : 'sem jogos suficientes'}>
-                      {fmt(d.value, m)}{flag ? (gz >= 0 ? ' ▲' : ' ▼') : ''}
+                      title={d.mean != null ? `${L.avg} ${fmt(d.mean, m, L.locale)} ${L.inGames(d.games)}` : L.few}>
+                      {fmt(d.value, m, L.locale)}{flag && <span className={gz >= 0 ? 'up' : 'down'}> {arrowOf(d)}</span>}
                     </td>
                   )
                 })}
@@ -241,39 +263,41 @@ function Report({ r, innerRef }: { r: R; innerRef: React.RefObject<HTMLDivElemen
           </tbody>
         </table>
       </div>
-      <p className="small muted">* titular · ▲/▼ = fora da média do próprio jogador (≥ 3 jogos para comparar)</p>
+      <p className="small muted">{L.playersNote}</p>
 
       {r.season && (
         <>
-          <h3 className="section-title">N{r.comp.inComp.slice(1)} · época ({n(r.season.games)} jogos)</h3>
+          <h3 className="section-title">{L.season(r.comp, n(r.season.games) ?? 0)}</h3>
           <div className="rep-ranks">
             {RANKS.map((k) => (
               <div key={k.rk} className={`rep-rank${n(r.season![k.rk]) != null && n(r.season![k.rk])! <= topCut(r.teams) ? ' rk-top' : ''}`}>
-                <span className="rk">{n(r.season![k.rk])}.º</span>
-                <span className="small">{k.label}</span>
-                <span className="small muted">{fmt(n(r.season![k.key]), k.m)}</span>
+                <span className="rk">{L.ord(n(r.season![k.rk]))}</span>
+                <span className="small">{teamLabel(k, lang)}</span>
+                <span className="small muted">{fmt(n(r.season![k.key]), k.m, L.locale)}</span>
               </div>
             ))}
           </div>
-          <p className="small muted">Posição entre {r.teams} equipas (1.º = melhor; na defesa, perdas e eFG% adversário, menos é melhor).</p>
+          <p className="small muted">{L.ranks(r.teams)}</p>
         </>
       )}
-      <p className="small muted rep-foot">Fonte: {r.comp.source} · Knowledge OS</p>
+      <p className="small muted rep-foot">{L.source}: {r.comp.source} · Knowledge OS</p>
     </div>
   )
 }
 
 // Barras divergentes do desvio (z), orientadas para "melhor para nós" à direita. Faixa cinzenta = ±1,28.
-function DevChart({ rows }: { rows: TeamDev[] }) {
+function DevChart({ rows, lang }: { rows: TeamDev[]; lang: Lang }) {
+  const L = RT(lang)
   const MAX = 3
   const pos = (z: number) => 50 + (Math.max(-MAX, Math.min(MAX, z)) / MAX) * 50
   return (
     <div className="dev">
       <div className="dev-row dev-axis small muted">
         <span />
-        <span className="num">Jogo</span>
-        <span className="num">Média</span>
-        <span className="dev-scale"><span>pior</span><span>melhor</span></span>
+        <span className="num">{L.game}</span>
+        <span className="num">{L.mean}</span>
+        <span className="num">{L.diff}</span>
+        <span className="dev-scale"><span>{L.axisWorse}</span><span>{L.axisBetter}</span></span>
       </div>
       {rows.map(({ m, d, gz }) => {
         const flag = d.z != null && Math.abs(d.z) >= Z_LIMIT
@@ -281,12 +305,15 @@ function DevChart({ rows }: { rows: TeamDev[] }) {
         const cls = m.better === 'none' ? 'neutral' : shown >= 0 ? 's1' : 's2'
         const left = Math.min(pos(0), pos(shown))
         const width = Math.abs(pos(shown) - pos(0))
+        const label = teamLabel(m, lang), hint = hintOf(m, lang)
+        const x = diffText(m.key, d.value, d.mean, L.locale)
         return (
           <div key={m.key} className={`dev-row${flag ? ' dev-flag' : ''}`}
-            title={`${m.label}${m.hint ? ` (${m.hint})` : ''}: ${fmt(d.value, m)} · média ${fmt(d.mean, m)} · z ${d.z == null ? '–' : d.z.toFixed(2)}`}>
-            <span className="dev-label">{m.label}</span>
-            <span className="num">{fmt(d.value, m)}</span>
-            <span className="num muted">{fmt(d.mean, m)}</span>
+            title={`${label}${hint ? ` (${hint})` : ''}: ${fmt(d.value, m, L.locale)} · ${L.avg} ${fmt(d.mean, m, L.locale)} · z ${d.z == null ? '–' : d.z.toFixed(2)}`}>
+            <span className="dev-label">{label}</span>
+            <span className="num">{fmt(d.value, m, L.locale)}</span>
+            <span className="num muted">{fmt(d.mean, m, L.locale)}</span>
+            <span className={`num dev-diff ${tone(gz, m.better)}`}>{x ? `${x.dir > 0 ? '▲' : x.dir < 0 ? '▼' : '='} ${x.text}` : '–'}</span>
             <span className="dev-track">
               <span className="dev-band" style={{ left: `${pos(-Z_LIMIT)}%`, width: `${pos(Z_LIMIT) - pos(-Z_LIMIT)}%` }} />
               <span className="dev-zero" />

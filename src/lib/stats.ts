@@ -90,11 +90,11 @@ export const isFlag = (d: Dev, m: Metric) =>
 
 export const goodZ = (z: number, better: Better) => (better === 'low' ? -z : z)
 
-export function fmt(v: number | null, m: Metric) {
+export function fmt(v: number | null, m: Metric, locale = 'pt-PT') {
   if (v == null) return '–'
   const d = m.digits ?? 1
   const r = Number(v.toFixed(d)) || 0 // sem '-0'
-  return r.toLocaleString('pt-PT', { minimumFractionDigits: d, maximumFractionDigits: d }) + (m.unit ?? '')
+  return r.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }) + (m.unit ?? '')
 }
 
 export type GameInfo = {
