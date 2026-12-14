@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fmtDate, fmtEvent } from '../lib/format'
+import BriefingItem, { BriefingItems } from './BriefingItem'
 import { ITEM_STATUSES, ITEM_TYPES, PERSON_TYPES, TREND_LABELS } from '../lib/types'
 
 type Participant = {
@@ -20,7 +21,7 @@ type Participant = {
     }[]
   } | null
   alerts?: string[]
-  open_cases?: { title: string; days_open: number; updates: number; last_update: { at: string; trend: string; text: string } | null }[]
+  open_cases?: { id?: string; title: string; days_open: number; updates: number; last_update: { at: string; trend: string; text: string } | null }[]
   recent: { id: string; title: string; type: string; category: string | null; status: string; created_at: string; due_at?: string | null }[]
 }
 
@@ -34,6 +35,7 @@ type Briefing = {
   group_items?: { id: string; title: string; type: string; status: string; group: string; due_at: string | null; created_at: string }[]
   // conhecimento de eventos anteriores do mesmo cariz (migration 052)
   knowledge?: { id: string; title: string; description: string | null; learned_at: string; learned_in: string | null; same_opponent: boolean }[]
+  gps_alerts?: { athlete: string; level: string; alert: string; health: string | null; date: string }[]
   pending_validation: number
 }
 
@@ -45,15 +47,28 @@ const LEVEL: Record<string, string> = { red: '🔴 impacto alto', yellow: '🟡 
 export default function BriefingView({ eventId }: { eventId: string }) {
   const [data, setData] = useState<Briefing | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [archived, setArchivedMap] = useState<Record<string, string>>({})
+  const [open, setOpen] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    let { data, error } = await supabase.rpc('event_briefing_full', { p_event_id: eventId })
+    if (error) ({ data, error } = await supabase.rpc('event_briefing_data', { p_event_id: eventId })) // sem a migration 052
+    setError(error ? error.message : null)
+    if (!error) setData(data as Briefing)
+  }, [eventId])
 
   useEffect(() => {
-    ;(async () => {
-      let { data, error } = await supabase.rpc('event_briefing_full', { p_event_id: eventId })
-      if (error) ({ data, error } = await supabase.rpc('event_briefing_data', { p_event_id: eventId })) // sem a migration 052
-      if (error) setError(error.message)
-      else setData(data as Briefing)
-    })()
-  }, [eventId])
+    load()
+  }, [load])
+
+  function setArchived(id: string, previous: string | null) {
+    setArchivedMap((m) => {
+      const n = { ...m }
+      if (previous) n[id] = previous
+      else delete n[id]
+      return n
+    })
+  }
 
   if (error) return <p className="error">{error}</p>
   if (!data) return <p className="muted small">A preparar o briefing…</p>
@@ -65,6 +80,7 @@ export default function BriefingView({ eventId }: { eventId: string }) {
   const quiet = data.participants.filter((p) => p.recent.length === 0)
 
   return (
+    <BriefingItems.Provider value={{ archived, setArchived, open, setOpen, refresh: load }}>
     <article className="card briefing">
       <header>
         <h3>📋 {data.event.title}</h3>
@@ -121,11 +137,24 @@ export default function BriefingView({ eventId }: { eventId: string }) {
               {p.health_recent >= 2 ? ` — ${p.health_recent} registos de saúde nos últimos 10 dias` : ''}
               {(p.alerts ?? []).map((a, i) => <div key={`a${i}`}>🔴 {a}</div>)}
               {(p.open_cases ?? []).map((c, i) => (
-                <div key={`c${i}`}>
-                  🩺 {c.title} · aberto há {c.days_open} {c.days_open === 1 ? 'dia' : 'dias'}
-                  {c.last_update ? ` · ${TREND_LABELS[c.last_update.trend] ?? c.last_update.trend} (${fmtDate(c.last_update.at)}): ${c.last_update.text}` : ''}
-                </div>
+                <BriefingItem key={`c${i}`} id={c.id} section={`case-${p.id}`} title={c.title} before="🩺 " after={
+                  <>
+                    {' '}· aberto há {c.days_open} {c.days_open === 1 ? 'dia' : 'dias'}
+                    {c.last_update ? ` · ${TREND_LABELS[c.last_update.trend] ?? c.last_update.trend} (${fmtDate(c.last_update.at)}): ${c.last_update.text}` : ''}
+                  </>
+                } />
               ))}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {(data.gps_alerts?.length ?? 0) > 0 && (
+        <section className="b-section">
+          <h4>📡 Carga externa (GPS)</h4>
+          {data.gps_alerts!.map((a, i) => (
+            <div key={i} className="small">
+              {a.level === 'red' ? '🔴' : '🟡'} <b>{a.athlete}</b>: {a.alert}{a.health ? ` · ⚕️ ${a.health}` : ''}
             </div>
           ))}
         </section>
@@ -134,7 +163,7 @@ export default function BriefingView({ eventId }: { eventId: string }) {
       {data.goals.length > 0 && (
         <section className="b-section">
           <h4>🎯 Objetivos ativos</h4>
-          {data.goals.map((g) => <div key={g.id} className="small">• {g.title}</div>)}
+          {data.goals.map((g) => <BriefingItem key={g.id} id={g.id} section="goal" title={g.title} before="• " />)}
         </section>
       )}
 
@@ -142,14 +171,15 @@ export default function BriefingView({ eventId }: { eventId: string }) {
         <h4>📝 Pontos para este evento</h4>
         {data.items.length === 0 && <div className="muted small">Nada ligado a este evento.</div>}
         {data.items.map((i) => (
-          <div key={i.id} className="small">
-            <span className={`badge type-${i.type}`}>{ITEM_TYPES[i.type] ?? i.type}</span> {i.title}
-            <span className="muted">
-              {i.link === 'scope' ? ' · regra' : ''}
-              {i.status !== 'Open' ? ` · ${ITEM_STATUSES[i.status] ?? i.status}` : ''}
-              {i.due_at ? ` · prazo ${fmtDate(i.due_at)}` : ''}
-            </span>
-          </div>
+          <BriefingItem key={i.id} id={i.id} section="event" title={i.title}
+            before={<><span className={`badge type-${i.type}`}>{ITEM_TYPES[i.type] ?? i.type}</span>{' '}</>}
+            after={
+              <span className="muted">
+                {i.link === 'scope' ? ' · regra' : ''}
+                {i.status !== 'Open' ? ` · ${ITEM_STATUSES[i.status] ?? i.status}` : ''}
+                {i.due_at ? ` · prazo ${fmtDate(i.due_at)}` : ''}
+              </span>
+            } />
         ))}
       </section>
 
@@ -157,10 +187,8 @@ export default function BriefingView({ eventId }: { eventId: string }) {
         <section className="b-section">
           <h4>💡 Do que já aprendeste em eventos como este</h4>
           {data.knowledge!.map((k) => (
-            <div key={k.id} className="small" title={k.description ?? undefined}>
-              • {k.title}
-              <span className="muted"> · {k.learned_in ? `${k.learned_in}, ` : ''}{fmtDate(k.learned_at)}{k.same_opponent ? ' · mesmo adversário' : ''}</span>
-            </div>
+            <BriefingItem key={k.id} id={k.id} section="knowledge" title={k.title} hint={k.description ?? undefined} before="• "
+              after={<span className="muted"> · {k.learned_in ? `${k.learned_in}, ` : ''}{fmtDate(k.learned_at)}{k.same_opponent ? ' · mesmo adversário' : ''}</span>} />
           ))}
         </section>
       )}
@@ -169,10 +197,9 @@ export default function BriefingView({ eventId }: { eventId: string }) {
         <section className="b-section">
           <h4>👥 Em aberto no grupo, 14 dias ({[...new Set(data.group_items!.map((i) => i.group))].join(', ')})</h4>
           {data.group_items!.map((i) => (
-            <div key={i.id} className="small">
-              <span className={`badge type-${i.type}`}>{ITEM_TYPES[i.type] ?? i.type}</span> {i.title}
-              <span className="muted">{i.due_at ? ` · prazo ${fmtDate(i.due_at)}` : ` · ${fmtDate(i.created_at)}`}</span>
-            </div>
+            <BriefingItem key={i.id} id={i.id} section="group" title={i.title}
+              before={<><span className={`badge type-${i.type}`}>{ITEM_TYPES[i.type] ?? i.type}</span>{' '}</>}
+              after={<span className="muted">{i.due_at ? ` · prazo ${fmtDate(i.due_at)}` : ` · ${fmtDate(i.created_at)}`}</span>} />
           ))}
         </section>
       )}
@@ -188,9 +215,8 @@ export default function BriefingView({ eventId }: { eventId: string }) {
               <b>{p.name}</b> <span className="muted">{PERSON_TYPES[p.type] ?? p.type}{p.position ? ` · ${p.position}` : ''}</span>
             </div>
             {p.recent.map((r) => (
-              <div key={r.id} className="small muted">
-                • {r.title} ({r.due_at ? `prazo ${fmtDate(r.due_at)}` : fmtDate(r.created_at)})
-              </div>
+              <BriefingItem key={r.id} id={r.id} section={`person-${p.id}`} className="small muted" title={r.title} before="• "
+                after={<> ({r.due_at ? `prazo ${fmtDate(r.due_at)}` : fmtDate(r.created_at)})</>} />
             ))}
           </div>
         ))}
@@ -205,5 +231,6 @@ export default function BriefingView({ eventId }: { eventId: string }) {
         <p className="small muted">Tens {data.pending_validation} {data.pending_validation === 1 ? 'item' : 'itens'} por validar na Inbox.</p>
       )}
     </article>
+    </BriefingItems.Provider>
   )
 }

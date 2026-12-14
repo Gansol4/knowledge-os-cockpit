@@ -3,7 +3,7 @@ import * as A from '../lib/actions'
 import { fmtDate, fmtDateTime, fmtEvent, fromLocalInput, nextWeeklyReview, toLocalInput } from '../lib/format'
 import { monitorDay } from '../lib/monitor'
 import { MonitorStart } from './Monitor'
-import { ITEM_STATUSES, ITEM_TYPES, REVIEW_RESULTS, TREND_LABELS, type InboxItem, type Ref, type Refs } from '../lib/types'
+import { DOMAINS, ITEM_STATUSES, ITEM_TYPES, REVIEW_RESULTS, TREND_LABELS, type InboxItem, type Ref, type Refs } from '../lib/types'
 import LinkEditor from './LinkEditor'
 import MentionResolver from './MentionResolver'
 import ScopeEditor from './ScopeEditor'
@@ -111,6 +111,27 @@ export default function InboxCard({ item, refs, onChanged, mode = 'inbox', start
         <p className="reason">
           <b>Porque está aqui:</b> {item.ai_interpretation.confidence_reason}
         </p>
+      )}
+
+      {/* O que é pessoal ou de projetos não entra nos briefings da equipa */}
+      {!['Pessoal', 'Projeto'].includes(item.category ?? '') && (
+        <div className="links">
+          <span className="links-label">Briefings</span>
+          <div className="seg seg-small" role="group" aria-label="Em que briefings aparece">
+            {Object.entries(DOMAINS).map(([v, l]) => (
+              <button
+                key={v}
+                type="button"
+                className={item.domain === v ? 'active' : ''}
+                aria-pressed={item.domain === v}
+                disabled={busy}
+                onClick={() => item.domain !== v && act(() => A.updateItem(item.id, { domain: v }))}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       <LinkEditor

@@ -27,11 +27,19 @@ export function ignoreItem(id: string) {
 
 export function updateItem(
   id: string,
-  fields: Partial<Pick<InboxItem, 'title' | 'item_type' | 'due_at' | 'next_review_at' | 'status'>>,
+  fields: Partial<Pick<InboxItem, 'title' | 'item_type' | 'domain' | 'due_at' | 'next_review_at' | 'status'>>,
 ) {
   // Uma data de revisão escolhida por ti deixa de ser recalculada automaticamente
   const extra = 'next_review_at' in fields ? { review_rule: 'manual' } : {}
   return run(supabase.from('items').update({ ...fields, ...extra, updated_at: now() }).eq('id', id))
+}
+
+// Arquiva e devolve o estado anterior, para se poder anular
+export async function archiveItem(id: string): Promise<string> {
+  const { data, error } = await supabase.from('items').select('status').eq('id', id).single()
+  if (error) throw new Error(error.message)
+  await updateItem(id, { status: 'Archived' })
+  return data.status !== 'Archived' ? data.status : 'Open'
 }
 
 // Data de revisão automática: fecho do dia do último evento ligado, ou domingo (ver migração 015)

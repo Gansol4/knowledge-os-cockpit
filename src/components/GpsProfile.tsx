@@ -301,7 +301,7 @@ function LastSession({ sessions }: { sessions: G.GpsSession[] }) {
     <>
       <h4>
         Última sessão: {dm(last.session_date)} <ColorChip color={last.color} full />{' '}
-        {last.intensity_pct != null && <span className="muted small">{G.fmtNum(last.intensity_pct)}% do ritmo de jogo · </span>}
+        {last.intensity_pct != null && <span className="muted small">{G.fmtNum(last.intensity_pct)}% da intensidade de jogo · </span>}
         {last.kind === 'game' ? `jogo vs ${last.opponent ?? last.activity}` : `${last.activity}${last.md ? ` (${last.md})` : ''}`}
       </h4>
       <div className="table-wrap">
@@ -426,7 +426,7 @@ function RecentSessions({ sessions }: { sessions: G.GpsSession[] }) {
           </tbody>
         </table>
       </div>
-      <p className="muted small">Intens. = % do ritmo do próprio atleta em jogo, por minuto (metros e carga). A cor compara o volume e a intensidade com os outros treinos dele na época.</p>
+      <p className="muted small">Intens. = % da intensidade média do próprio atleta em jogo, por minuto. A cor compara o volume e a intensidade com os outros treinos dele na época.</p>
       <ColorLegend />
     </>
   )

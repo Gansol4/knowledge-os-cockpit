@@ -24,7 +24,7 @@ export type GpsSession = {
   sprints_hi: number | null // só no print diário (limiar mais alto)
   decels_hi: number | null // só no print diário (limiar mais alto)
   source: 'xlsx' | 'print'
-  intensity_pct: number | null // % do ritmo do atleta em jogo (migration 046)
+  intensity_pct: number | null // % da intensidade do atleta em jogo (migrations 046 e 054)
   color: SessionColor | null
 }
 

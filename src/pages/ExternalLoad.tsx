@@ -192,7 +192,7 @@ function Session({ sessions, onOpen }: { sessions: G.TeamSession[]; onOpen: (id:
           </div>
         )
       })}
-      <p className="muted small">Intens. = % do ritmo do próprio atleta em jogo. A cor de cada atleta compara a sessão com os treinos dele na época.</p>
+      <p className="muted small">Intens. = % da intensidade média do próprio atleta em jogo, por minuto. A cor de cada atleta compara a sessão com os treinos dele na época.</p>
       <ColorLegend />
     </>
   )

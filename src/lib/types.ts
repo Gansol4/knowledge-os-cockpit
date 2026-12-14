@@ -19,6 +19,7 @@ export type InboxItem = {
   status: string
   classification_status: string
   category: string | null
+  domain?: string | null
   priority: string | null
   source: string
   due_at: string | null
@@ -38,6 +39,9 @@ export type InboxItem = {
   item_updates?: ItemUpdate[]
   monitor?: Monitor | null
 }
+
+// Em que briefings da equipa entra o registo (items.domain)
+export const DOMAINS: Record<string, string> = { court: 'Campo', gym: 'Ginásio', general: 'Ambos' }
 
 export const ITEM_STATUSES: Record<string, string> = {
   Open: 'Aberto',

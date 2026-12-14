@@ -153,6 +153,17 @@ textarea {
 .briefing h4 { margin: 0 0 6px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
 .b-section { margin-top: 14px; display: flex; flex-direction: column; gap: 4px; }
 .b-section.alert { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 10px; }
+/* Registo no briefing: título abre o item, ícone arquiva */
+.b-item { display: flex; align-items: flex-start; gap: 8px; }
+.b-item-text { flex: 1; min-width: 0; padding: 4px 0; overflow-wrap: anywhere; }
+.b-item-link { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.b-item-link:hover, .b-item-link[aria-expanded='true'] { color: var(--accent); text-decoration-color: currentColor; }
+.b-archive { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 28px; padding: 0; background: none; border: 0; color: var(--muted); cursor: pointer; }
+.b-archive:hover { color: var(--accent); }
+@media (pointer: coarse) { .b-archive { width: 44px; height: 40px; } .b-item-text { padding: 9px 0; } }
+.b-archived { text-decoration: line-through; opacity: 0.55; }
+.b-undo { flex: none; background: none; border: 0; padding: 4px 0; font: inherit; color: var(--accent); cursor: pointer; white-space: nowrap; }
+.b-open { margin: 4px 0 10px; }
 .b-person { padding: 6px 0; border-bottom: 1px solid var(--line); }
 
 .actions { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
