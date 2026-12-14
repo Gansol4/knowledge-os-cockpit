@@ -32,6 +32,8 @@ type Briefing = {
   items: { id: string; title: string; type: string; status: string; due_at: string | null; link: 'direct' | 'scope'; description: string | null }[]
   goals: { id: string; title: string; status: string }[]
   group_items?: { id: string; title: string; type: string; status: string; group: string; due_at: string | null; created_at: string }[]
+  // conhecimento de eventos anteriores do mesmo cariz (migration 052)
+  knowledge?: { id: string; title: string; description: string | null; learned_at: string; learned_in: string | null; same_opponent: boolean }[]
   pending_validation: number
 }
 
@@ -45,10 +47,12 @@ export default function BriefingView({ eventId }: { eventId: string }) {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    supabase.rpc('event_briefing_data', { p_event_id: eventId }).then(({ data, error }) => {
+    ;(async () => {
+      let { data, error } = await supabase.rpc('event_briefing_full', { p_event_id: eventId })
+      if (error) ({ data, error } = await supabase.rpc('event_briefing_data', { p_event_id: eventId })) // sem a migration 052
       if (error) setError(error.message)
       else setData(data as Briefing)
-    })
+    })()
   }, [eventId])
 
   if (error) return <p className="error">{error}</p>
@@ -148,6 +152,18 @@ export default function BriefingView({ eventId }: { eventId: string }) {
           </div>
         ))}
       </section>
+
+      {(data.knowledge?.length ?? 0) > 0 && (
+        <section className="b-section">
+          <h4>💡 Do que já aprendeste em eventos como este</h4>
+          {data.knowledge!.map((k) => (
+            <div key={k.id} className="small" title={k.description ?? undefined}>
+              • {k.title}
+              <span className="muted"> · {k.learned_in ? `${k.learned_in}, ` : ''}{fmtDate(k.learned_at)}{k.same_opponent ? ' · mesmo adversário' : ''}</span>
+            </div>
+          ))}
+        </section>
+      )}
 
       {(data.group_items?.length ?? 0) > 0 && (
         <section className="b-section">
