@@ -41,7 +41,7 @@ export type InboxItem = {
 }
 
 // Em que briefings da equipa entra o registo (items.domain)
-export const DOMAINS: Record<string, string> = { court: 'Campo', gym: 'Ginásio', general: 'Ambos' }
+export const DOMAINS: Record<string, string> = { court: 'Campo', gym: 'Ginásio', general: 'Ambos', other: 'Outros' }
 
 export const ITEM_STATUSES: Record<string, string> = {
   Open: 'Aberto',
