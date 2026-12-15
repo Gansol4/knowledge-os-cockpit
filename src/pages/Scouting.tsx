@@ -186,6 +186,13 @@ export default function Scouting() {
     }, true)
   }
   const discardSugg = (who: string) => patchNote(who, { sugg: null }, true)
+  // Equipa: as sugestões (ex: de um relatório em PDF/PowerPoint) vão para as notas da equipa, como no WhatsApp
+  function acceptTeamSugg() {
+    const d = notes.team, sg = d?.sugg
+    if (!sg) return
+    const lines = [...sg.profile, ...sg.defend.map((x) => `Defend: ${x}`), ...sg.attack.map((x) => `Attack: ${x}`)]
+    patchNote('team', { note: addLines(d.note, lines), ...(sg.key?.trim() && !d.key?.trim() ? { key: sg.key.trim() } : {}), sugg: null }, true)
+  }
   const setNote = (who: string, v: string) => setField(who, 'note', v)
 
   // Mensagem-chave da equipa por omissão: vantagens de cada lado (ataque/defesa)
@@ -484,6 +491,20 @@ export default function Scouting() {
             </div>
           )}
           <p className="small muted">{L.rankNote(topCut(view.teamsCount), lowCut(view.teamsCount))}</p>
+          {notes.team?.sugg && notes.team.sugg.profile.length + notes.team.sugg.defend.length + notes.team.sugg.attack.length > 0 && (
+            <div className="scout-sugg no-export no-print">
+              <div className="small"><b>💡 Sugestões para a equipa</b>{notes.team.sugg.from ? <> — a partir de <i>"{notes.team.sugg.from}"</i></> : null}</div>
+              <ul className="small">
+                {notes.team.sugg.profile.map((x) => <li key={'p' + x}>{x}</li>)}
+                {notes.team.sugg.defend.map((x) => <li key={'d' + x}>Defend: {x}</li>)}
+                {notes.team.sugg.attack.map((x) => <li key={'a' + x}>Attack: {x}</li>)}
+              </ul>
+              <div className="row">
+                <button type="button" className="primary small-btn" onClick={acceptTeamSugg}>Aceitar nas notas</button>
+                <button type="button" className="ghost small-btn" onClick={() => discardSugg('team')}>Descartar</button>
+              </div>
+            </div>
+          )}
           <NoteBox value={note('team')} onChange={(v) => setNote('team', v)} placeholder={L.teamNotesPh} />
           <details className="scout-ppt no-export no-print">
             <summary>PowerPoint · mensagem-chave da equipa (faixa vermelha do "us vs them")</summary>
