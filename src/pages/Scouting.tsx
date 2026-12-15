@@ -543,7 +543,7 @@ export default function Scouting() {
               <div key={p.id} className="scout-card">
                 <div className="scout-head">
                   <b className="scout-name">
-                    {p.photoUrl && <img className="scout-photo" src={p.photoUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+                    <PlayerPhoto url={p.photoUrl} path={p.photoPath} />
                     <span>{p.number && <span className="muted">#{p.number} </span>}{p.name}</span>
                   </b>
                   <span className="small muted">{L.card(p.s.games, p.s.starts, Math.round(p.s.min))}</span>
@@ -588,6 +588,18 @@ export default function Scouting() {
       )}
     </div>
   )
+}
+
+// Fotografia na ficha: a da FPB (link) ou, se não houver, a cópia guardada (ex: vinda de um relatório de scouting)
+function PlayerPhoto({ url, path }: { url: string | null; path: string | null }) {
+  const [src, setSrc] = useState<string | null>(url)
+  useEffect(() => {
+    if (url || !path) { setSrc(url); return }
+    let live = true
+    supabase.storage.from('player-photos').createSignedUrl(path, 3600).then(({ data }) => { if (live) setSrc(data?.signedUrl ?? null) })
+    return () => { live = false }
+  }, [url, path])
+  return src ? <img className="scout-photo" src={src} alt="" loading="lazy" referrerPolicy="no-referrer" /> : null
 }
 
 // Campos do slide do jogador no PowerPoint. Vazio = vai a sugestão automática (o texto cinzento); "Editar sugestão" copia-a para o campo.
