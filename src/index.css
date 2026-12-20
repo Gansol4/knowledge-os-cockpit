@@ -248,6 +248,9 @@ td.up, td.down { color: var(--text); }
 .rep-rank .rk { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .rep-rank.rk-top { border-color: var(--s1); }
 .rep-foot { margin-top: 12px; text-align: right; }
+.rep-trends, .rep-rank, .rep-flags li, .rep-players tr { break-inside: avoid; }
+.report .section-title { break-after: avoid; }
+.rep-trends h4 { margin: 8px 0 2px; font-size: 0.85rem; color: var(--muted); }
 @media print {
   .no-print, header.top, nav.tabs { display: none !important; }
   body { background: #fff; }

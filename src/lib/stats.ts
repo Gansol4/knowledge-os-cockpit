@@ -35,7 +35,7 @@ export const TEAM_METRICS: Metric[] = [
 ]
 
 export const PLAYER_METRICS: Metric[] = [
-  { key: 'minutes', label: 'Min', better: 'none', digits: 0 },
+  { key: 'minutes', label: 'Min', better: 'none', digits: 0, minDiff: 5 },
   { key: 'pts', label: 'Pts', better: 'high', digits: 0, minDiff: 5 },
   { key: 'trb', label: 'Res', better: 'high', digits: 0, minDiff: 3 },
   { key: 'ast', label: 'Ast', better: 'high', digits: 0, minDiff: 3 },
@@ -89,6 +89,23 @@ export const isFlag = (d: Dev, m: Metric) =>
   d.z != null && Math.abs(d.z) >= Z_LIMIT && (m.minDiff == null || d.mean == null || Math.abs((d.value ?? 0) - d.mean) >= m.minDiff)
 
 export const goodZ = (z: number, better: Better) => (better === 'low' ? -z : z)
+
+// Tendência (mesmas regras da mensagem do WhatsApp, em league-stats): média dos últimos 3 jogos a ≥ 1 desvio-padrão
+// dos jogos anteriores, com os 3 do mesmo lado. Precisa de ≥ 6 jogos. A série vem por data, o último é o jogo do relatório.
+export const TREND_PLAYER_KEYS = ['minutes', 'pts', 'ts_pct', 'tov']
+export type Trend = { z: number; last: number; before: number }
+export function trendOf(series: (number | null)[], m: Metric): Trend | null {
+  const xs = series.filter((x): x is number => x != null)
+  if (xs.length < 6) return null
+  const last3 = xs.slice(-3), prior = xs.slice(0, -3)
+  const before = avg(prior), last = avg(last3)
+  const sd = Math.sqrt(prior.reduce((a, x) => a + (x - before) ** 2, 0) / (prior.length - 1))
+  if (!(sd > 0)) return null
+  const z = (last - before) / sd
+  if (Math.abs(z) < 1 || !last3.every((x) => Math.sign(x - before) === Math.sign(z))) return null
+  if (m.minDiff != null && Math.abs(last - before) < m.minDiff) return null
+  return { z, last, before }
+}
 
 export function fmt(v: number | null, m: Metric, locale = 'pt-PT') {
   if (v == null) return '–'

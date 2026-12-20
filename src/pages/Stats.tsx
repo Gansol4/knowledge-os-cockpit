@@ -3,11 +3,11 @@ import { shareElementAsImage } from '../lib/exportImage'
 import Scouting from './Scouting'
 import {
   TEAM_METRICS, PLAYER_METRICS, Z_LIMIT, deviation, goodZ, isFlag, fmt, n, loadOwnTeam, loadReportData,
-  RANKS, compOf, roundLabel, topCut, type Dev, type Metric, type Row, type GameInfo,
+  RANKS, compOf, roundLabel, topCut, trendOf, TREND_PLAYER_KEYS, type Dev, type Metric, type Trend, type Row, type GameInfo,
 } from '../lib/stats'
 
 import type { Lang } from '../lib/scoutText'
-import { R as RT, teamLabel, playerLabel, hintOf, diffText } from '../lib/reportText'
+import { R as RT, teamLabel, playerLabel, playerLong, hintOf, diffText } from '../lib/reportText'
 
 const LANG_KEY = 'report:lang'
 type Data = Awaited<ReturnType<typeof loadReportData>>
@@ -18,6 +18,7 @@ const tone = (gz: number | null, better: string) => (better === 'none' || !gz ? 
 const arrowOf = (d: Dev) => ((d.value ?? 0) >= (d.mean ?? 0) ? '▲' : '▼')
 
 type TeamDev = { m: Metric; d: Dev; gz: number | null }
+type TrendLine = { who: string | null; m: Metric; t: Trend }
 type PlayerLine = { id: string; name: string; starter: boolean; number: string; row: Row; devs: Record<string, Dev> }
 
 // Estatística: relatório pós-jogo do Benfica ou scouting do adversário
@@ -77,9 +78,10 @@ function PostGame() {
   }
 
   async function copySummary() {
-    if (!report) return
-    await navigator.clipboard.writeText(report.text)
-    setMsg(lang === 'en' ? 'Resumo em inglês copiado — cola no WhatsApp.' : 'Resumo copiado — cola no WhatsApp.')
+    if (!data || !own || !gameId) return
+    // O resumo para o WhatsApp sai sempre em inglês, qualquer que seja a língua do relatório
+    await navigator.clipboard.writeText(buildReport(data, own.id, gameId, 'en').text)
+    setMsg('Resumo em inglês copiado — cola no WhatsApp.')
   }
 
   if (error) return <p className="error">{error}</p>
@@ -101,7 +103,7 @@ function PostGame() {
           <button className={lang === 'en' ? 'active' : ''} onClick={() => setLang('en')} title="Relatório em inglês">EN</button>
         </div>
         <button className="primary" disabled={busy || !report} onClick={shareImage}>{busy ? 'A gerar…' : 'Partilhar imagem'}</button>
-        <button disabled={!report} onClick={copySummary}>Copiar resumo</button>
+        <button disabled={!report} onClick={copySummary} title="Copia o resumo em inglês para colar no WhatsApp">Copiar resumo (EN)</button>
         <button className="ghost" onClick={() => window.print()}>PDF</button>
       </div>
       {msg && <p className="small muted no-print">{msg}</p>}
@@ -153,6 +155,21 @@ function buildReport(data: Data, ownId: string, gameId: string, lang: Lang) {
       .filter((x) => isFlag(x.d, x.m) && (x.m.key !== 'ts_pct' || shots(x.p.row) >= 5)),
   ).sort((a, b) => Math.abs(b.d.z!) - Math.abs(a.d.z!)).slice(0, 8)
 
+  // Tendências: só jogos até à data deste (um relatório antigo sai como teria saído na altura). As 8 mais fortes.
+  const upTo = (r: Row) => String(r.game_date ?? '') <= String(game.game_date ?? '')
+  const byDate = (a: Row, b: Row) => String(a.game_date ?? '').localeCompare(String(b.game_date ?? ''))
+  const teamSeries = data.teamRows.filter((r) => same(r) && upTo(r)).sort(byDate)
+  const trends: TrendLine[] = [
+    // pontos marcados/sofridos já estão no ORtg/DRtg, sem o efeito do ritmo
+    ...TEAM_METRICS.filter((m) => m.key !== 'pts' && m.key !== 'opp_pts')
+      .map((m) => ({ who: null, m, t: trendOf(teamSeries.map((r) => n(r[m.key])), m) })),
+    ...players.flatMap((p) => {
+      const rows = (byPlayer.get(p.id) ?? []).filter(upTo).sort(byDate)
+      return PLAYER_METRICS.filter((m) => TREND_PLAYER_KEYS.includes(m.key))
+        .map((m) => ({ who: p.name, m, t: trendOf(rows.map((r) => (m.key === 'ts_pct' && shots(r) < 5 ? null : n(r[m.key]))), m) }))
+    }),
+  ].filter((x): x is TrendLine => x.t != null).sort((a, b) => Math.abs(b.t.z) - Math.abs(a.t.z)).slice(0, 8)
+
   const seasonRows = data.season.filter(same)
   const season = seasonRows.find((s) => s.team_id === ownId)
   const teams = seasonRows.length
@@ -174,10 +191,18 @@ function buildReport(data: Data, ownId: string, gameId: string, lang: Lang) {
     }),
     ...(playerFlags.length ? ['', `*${L.tInd}:*`] : []),
     ...playerFlags.slice(0, 6).map((x) => `${dot(goodZ(x.d.z!, x.m.better), x.m.better)} ${x.p.name}: ${playerLabel(x.m, lang)} ${cmp(x.d, x.m)}`),
+    ...(trends.length ? ['', `*${L.trends}:*`] : []),
+    ...trends.slice(0, 5).map((x) =>
+      `${dot(goodZ(x.t.z, x.m.better), x.m.better)} ${x.who ? `${x.who}: ${playerLong(x.m, lang)}` : teamLabel(x.m, lang)} ${trendWord(x, lang)}, ${fmt(x.t.last, x.m, L.locale)} (${L.before} ${fmt(x.t.before, x.m, L.locale)})`),
     ...(season ? ['', L.tRanks(comp, L.ord(n(season.rk_netrtg)), L.ord(n(season.rk_ortg)), L.ord(n(season.rk_drtg)), teams)] : []),
   ].join('\n')
 
-  return { lang, game, comp, home, us, opp, ourPts, oppPts, result, title, team, players, playerFlags, season, teams, others: others.length, text }
+  return { lang, game, comp, home, us, opp, ourPts, oppPts, result, title, team, players, playerFlags, trends, season, teams, others: others.length, text }
+}
+const trendWord = (x: TrendLine, lang: Lang) => {
+  const L = RT(lang)
+  if (x.m.better === 'none') return x.t.z > 0 ? L.up3 : L.down3
+  return goodZ(x.t.z, x.m.better) > 0 ? L.better3 : L.worse3
 }
 const shots = (r: Row) => (n(r.fg2a) ?? 0) + (n(r.fg3a) ?? 0) + (n(r.fta) ?? 0)
 
@@ -232,6 +257,27 @@ function Report({ r, innerRef }: { r: R; innerRef: React.RefObject<HTMLDivElemen
             })}
           </ul>
         </>
+      )}
+
+      {r.trends.length > 0 && (
+        <section className="rep-trends">
+          <h3 className="section-title">{L.trends}</h3>
+          {([[L.trendTeam, r.trends.filter((x) => !x.who)], [L.trendPlayers, r.trends.filter((x) => x.who)]] as const).map(([label, rows]) => rows.length > 0 && (
+            <div key={label}>
+              <h4>{label}</h4>
+              <ul className="rep-flags">
+                {rows.map((x) => (
+                  <li key={`${x.who}-${x.m.key}`}>
+                    <span className={tone(goodZ(x.t.z, x.m.better), x.m.better)}>{x.t.z > 0 ? '▲' : '▼'}</span>{' '}
+                    {x.who ? <><b>{x.who}</b> — {playerLong(x.m, lang)}</> : <b>{teamLabel(x.m, lang)}</b>} {trendWord(x, lang)}: {fmt(x.t.last, x.m, L.locale)}{' '}
+                    <span className="muted">({L.before} {fmt(x.t.before, x.m, L.locale)})</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <p className="small muted">{L.trendNote}</p>
+        </section>
       )}
 
       <h3 className="section-title">{L.players}</h3>

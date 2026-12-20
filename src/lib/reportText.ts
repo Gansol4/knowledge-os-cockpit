@@ -10,6 +10,9 @@ const TEXT = {
     devNote: (k: number, c: Comp) => `Este jogo comparado com os outros ${k} jogos da época ${c.inComp}. Seta e % = diferença face à média (no net rating, em pontos): azul é melhor para nós, laranja é pior. A barra só ganha cor quando o desvio é raro, ~1 jogo em cada 5 (|z| ≥ 1,28).`,
     better: 'melhor que a média', worse: 'pior que a média', info: 'só informativo', calm: 'dentro do habitual',
     game: 'Jogo', mean: 'Média', diff: 'Dif.', axisWorse: 'pior', axisBetter: 'melhor',
+    trends: 'Tendências (últimos 3 jogos)', trendTeam: 'Equipa', trendPlayers: 'Jogadores', before: 'antes',
+    trendNote: 'Média dos últimos 3 jogos comparada com a dos jogos anteriores da época nesta competição, até à data deste jogo. Só aparece quando os 3 jogos vão no mesmo sentido (precisa de ≥ 6 jogos).',
+    better3: 'a melhorar', worse3: 'a piorar', up3: 'a subir', down3: 'a descer',
     flags: 'Destaques individuais', inGames: (k: number) => `em ${k} jogos`, players: 'Jogadores', player: 'Jogador', few: 'sem jogos suficientes',
     playersNote: '* titular · ▲/▼ = acima/abaixo da média do próprio jogador, quando foge ao habitual (≥ 3 jogos para comparar); azul é melhor, laranja é pior',
     season: (c: Comp, k: number) => `N${c.inComp.slice(1)} · época (${k} jogos)`,
@@ -25,6 +28,9 @@ const TEXT = {
     devNote: (k: number, c: Comp) => `This game compared with our other ${k} games this season ${c.inCompEn}. Arrow and % = difference from the average (net rating: in points): blue is better for us, orange is worse. The bar is only coloured when the deviation is rare, ~1 game in 5 (|z| ≥ 1.28).`,
     better: 'better than average', worse: 'worse than average', info: 'context only', calm: 'within the usual range',
     game: 'Game', mean: 'Avg', diff: 'Diff.', axisWorse: 'worse', axisBetter: 'better',
+    trends: 'Trends (last 3 games)', trendTeam: 'Team', trendPlayers: 'Players', before: 'before',
+    trendNote: 'Average of the last 3 games compared with the earlier games this season in this competition, up to the date of this game. Only shown when all 3 games point the same way (needs ≥ 6 games).',
+    better3: 'improving', worse3: 'getting worse', up3: 'going up', down3: 'going down',
     flags: 'Individual highlights', inGames: (k: number) => `over ${k} games`, players: 'Players', player: 'Player', few: 'not enough games',
     playersNote: "* starter · ▲/▼ = above/below the player's own average, when out of the ordinary (≥ 3 games to compare); blue is better, orange is worse",
     season: (c: Comp, k: number) => `${c.inCompEn[0].toUpperCase()}${c.inCompEn.slice(1)} · season (${k} games)`,
@@ -45,6 +51,12 @@ const METRIC_EN: Record<string, string> = {
   opp_efg_pct: 'Opponent eFG%', opp_tov_pct: 'Forced turnovers %', opp_ft_rate: 'Opponent FT rate',
 }
 const PLAYER_EN: Record<string, string> = { pts: 'Pts', trb: 'Reb', ast: 'Ast', tov: 'TO', val: 'Eff' }
+// Nome por extenso nas tendências (a tabela usa a abreviatura)
+const PLAYER_LONG: Record<Lang, Record<string, string>> = {
+  pt: { minutes: 'Minutos', pts: 'Pontos', tov: 'Perdas' },
+  en: { minutes: 'Minutes', pts: 'Points', tov: 'Turnovers' },
+}
+export const playerLong = (m: Metric, lang: Lang) => PLAYER_LONG[lang][m.key] ?? playerLabel(m, lang)
 const HINT_EN: Record<string, string> = {
   netrtg: 'points scored − allowed per 100 possessions', ortg: 'points scored per 100 possessions', drtg: 'points allowed per 100 possessions',
   efg_pct: 'field goals, a three counts 1.5', ts_pct: 'efficiency including free throws', fg3a_rate: '% of shots that are threes', ft_rate: 'FT attempts / field goal attempts',
