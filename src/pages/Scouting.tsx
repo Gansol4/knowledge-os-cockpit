@@ -5,7 +5,7 @@ import { duels, rankOf } from '../lib/duels'
 import {
   RANKS, n, loadTeams, loadNextGames, loadScoutData, loadPlayerPhoto, compOf, roundLabel, topCut, lowCut, LIGA, FEC, type Team, type NextGame, type Row,
 } from '../lib/stats'
-import { T, statLabel, duelText, playerTags, playerPlan, fmtHeight, natLabel, estPosition, type Lang, type Plan } from '../lib/scoutText'
+import { T, statLabel, duelText, playerTags, playerPlan, playerForm, tagIcon, fmtHeight, natLabel, estPosition, type Lang, type Plan } from '../lib/scoutText'
 import { loadNotes, saveFields, addLines, type NoteData, type Notes, type TextField } from '../lib/scoutNotes'
 import type { Change } from '../lib/scoutPptxImport'
 import { supabase } from '../lib/supabase'
@@ -133,7 +133,14 @@ export default function Scouting() {
         const bio = data.bio.get(id)
         // Altura e nacionalidade da FPB e posição estimada: usadas quando o campo está vazio
         const auto = { pos: estPosition(s, bio?.height_cm), height: fmtHeight(bio?.height_cm), nat: natLabel(bio?.nationality, lang) }
-        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: playerTags(s, last3, lang), plan: playerPlan(s, lang), auto,
+        // Em alta / em baixo / de engate: primeiro nas notas (entram no resumo do WhatsApp e no perfil do PowerPoint)
+        const form = playerForm(rs.map((r) => ({
+          pts: n(r.pts) ?? 0, fg3m: n(r.fg3m) ?? 0, fg3a: n(r.fg3a) ?? 0, fga: (n(r.fg2a) ?? 0) + (n(r.fg3a) ?? 0), fta: n(r.fta) ?? 0,
+          min: n(r.minutes) ?? 0, opp: oppName(r.game_id).replace(/^@/, ''), date: String(r.game_date ?? ''),
+        })), lang)
+        const plan = playerPlan(s, lang)
+        plan.profile = [...form.profile, ...plan.profile]
+        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: [...form.tags, ...playerTags(s, last3, lang)], plan, auto,
           photoUrl: bio?.photo_url ?? null, photoPath: bio?.photo_path ?? null }
       })
       .sort((a, b) => b.s.min - a.s.min)
@@ -374,7 +381,7 @@ export default function Scouting() {
       '',
       ...view.players.slice(0, 9).flatMap((p) => [
         `*${p.number ? '#' + p.number + ' ' : ''}${p.name}* — ${Math.round(p.s.min)} min, ${dec(p.s.pts)} ${L.pts}, ${dec(p.s.trb)} ${L.reb}, ${dec(p.s.ast)} ${L.ast} · 3P ${p.s.fg3m}/${p.s.fg3a} · ${L.ft} ${pct(p.s.ftm, p.s.fta) ?? '–'}%`,
-        ...p.tags.slice(0, 3).map((t) => `  ${t.tone === 'threat' ? '⚠️' : t.tone === 'weak' ? '🎯' : '•'} ${t.text}`),
+        ...p.tags.slice(0, 3).map((t) => `  ${tagIcon(t)} ${t.text}`),
         ...(note(p.id) ? [`  📝 ${note(p.id)}`] : []),
       ]),
     ].filter((x, i, a) => x !== '' || a[i - 1] !== '')
@@ -567,7 +574,7 @@ export default function Scouting() {
                 {p.tags.length > 0 && (
                   <ul className="scout-tags">
                     {p.tags.map((t, i) => (
-                      <li key={i} className={`tag-${t.tone}`}>{t.tone === 'threat' ? '⚠️' : t.tone === 'weak' ? '🎯' : '•'} {t.text}</li>
+                      <li key={i} className={`tag-${t.tone}`}>{tagIcon(t)} {t.text}</li>
                     ))}
                   </ul>
                 )}

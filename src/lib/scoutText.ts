@@ -1,6 +1,6 @@
 // Textos do relatório de scouting em inglês e português (o que vai para a imagem/PDF/resumo).
 // Os botões do Cockpit ficam em português; só o conteúdo do relatório muda de língua.
-import type { Comp } from './stats'
+import { trendOf, type Comp, type Metric } from './stats'
 
 export type Lang = 'en' | 'pt'
 
@@ -81,6 +81,8 @@ export const duelText = (pt: string | undefined, lang: Lang) => (pt == null ? pt
 
 // Pontos de atenção de um jogador (as mesmas regras nas duas línguas)
 export type Tone = 'threat' | 'weak' | 'info'
+export type Tag = { text: string; tone: Tone; icon?: string }
+export const tagIcon = (t: Tag) => t.icon ?? (t.tone === 'threat' ? '⚠️' : t.tone === 'weak' ? '🎯' : '•')
 export type TagFacts = {
   games: number; min: number; pts: number; ast: number; tov: number; orb: number; stl: number; blk: number; pf: number; fd: number
   fg2m: number; fg2a: number; fg3m: number; fg3a: number; ftm: number; fta: number
@@ -117,13 +119,71 @@ export function playerTags(s: TagFacts, last3: TagFacts | null, lang: Lang): { t
   if (s.pf >= 3.5) add('weak', `Foul-prone (${d1(s.pf)} PF/game)`, `Faz muitas faltas (${d1(s.pf)}/jogo)`)
   if (s.fd >= 4) add('threat', `Draws fouls (${d1(s.fd)}/game)`, `Provoca faltas (${d1(s.fd)}/jogo)`)
   if (last3 && s.games >= 6) {
-    const d = last3.pts - s.pts
-    if (d >= 5) add('threat', `In form: ${d1(last3.pts)} pts over the last 3 (season ${d1(s.pts)})`, `Em forma: ${d1(last3.pts)} pts nos últimos 3 (época ${d1(s.pts)})`)
-    if (d <= -5) add('info', `Cold: ${d1(last3.pts)} pts over the last 3 (season ${d1(s.pts)})`, `Em baixo: ${d1(last3.pts)} pts nos últimos 3 (época ${d1(s.pts)})`)
+    // Em alta / em baixo nos pontos: ver playerForm (série de jogos, mesmas regras das tendências do pós-jogo)
     const dm = last3.min - s.min
     if (Math.abs(dm) >= 6)
       add('info', `Minutes ${dm > 0 ? 'up' : 'down'}: ${Math.round(last3.min)} over the last 3 (season ${Math.round(s.min)})`,
         `Minutos ${dm > 0 ? 'a subir' : 'a descer'}: ${Math.round(last3.min)} nos últimos 3 (época ${Math.round(s.min)})`)
+  }
+  return out
+}
+
+// ---------- Forma do jogador: em alta, em baixo e "de engate" (streaky) ----------
+// Jogos da época por data (o último é o mais recente). Parâmetros de pontuação: pontos, triplos marcados e TS%.
+// • Em alta / em baixo: média dos últimos 3 jogos a ≥ 1 desvio-padrão dos anteriores, com os 3 do mesmo lado
+//   (as regras das tendências do relatório pós-jogo, trendOf); precisa de 6+ jogos.
+// • De engate: um jogo muito acima do que faz nos outros (pontos: 15+ e ≥ média + máx(10, 2 desvios-padrão);
+//   triplos: 5+ e ≥ média + 3); precisa de 4+ jogos. Mostra o mais recente.
+export type FormGame = { pts: number; fg3m: number; fg3a: number; fga: number; fta: number; min: number; opp: string; date: string }
+export type Form = { tags: Tag[]; profile: string[] }
+const FORM_METRICS: { key: 'pts' | 'fg3m' | 'ts'; minDiff: number }[] = [{ key: 'pts', minDiff: 4 }, { key: 'fg3m', minDiff: 1 }, { key: 'ts', minDiff: 8 }]
+export function playerForm(games: FormGame[], lang: Lang): Form {
+  const en = lang === 'en'
+  const t = (e: string, p: string) => (en ? e : p)
+  const d1 = (x: number) => x.toLocaleString(T(lang).locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  const out: Form = { tags: [], profile: [] }
+  const played = games.filter((g) => g.min > 0)
+  const ts = (g: FormGame) => (g.fga + 0.44 * g.fta >= 5 ? (100 * g.pts) / (2 * (g.fga + 0.44 * g.fta)) : null)
+  const val = (g: FormGame, k: 'pts' | 'fg3m' | 'ts') => (k === 'ts' ? ts(g) : k === 'fg3m' ? (g.fg3a || g.fg3m ? g.fg3m : 0) : g[k])
+  const label = (k: string, x: number) => (k === 'pts' ? `${d1(x)} pts` : k === 'fg3m' ? t(`${d1(x)} 3PM`, `${d1(x)} triplos`) : `TS ${Math.round(x)}%`)
+
+  const hot: string[] = [], cold: string[] = []
+  for (const m of FORM_METRICS) {
+    // triplos: só para quem lança de 3 (1+ tentativa por jogo)
+    if (m.key === 'fg3m' && played.reduce((a, g) => a + g.fg3a, 0) < played.length) continue
+    const tr = trendOf(played.map((g) => val(g, m.key)), { key: m.key, label: m.key, better: 'high', minDiff: m.minDiff } as Metric)
+    if (!tr) continue
+    ;(tr.z > 0 ? hot : cold).push(`${label(m.key, tr.last)} ${t('(before', '(antes')} ${label(m.key, tr.before).replace(/ pts$| 3PM$| triplos$/, '')})`)
+  }
+  if (hot.length) {
+    out.tags.push({ tone: 'threat', icon: '🔥', text: t(`Hot — last 3 games: ${hot.join(', ')}`, `Em alta — últimos 3 jogos: ${hot.join(', ')}`) })
+    out.profile.push(t(`HOT: ${hot[0].replace(/ \(.*/, '')} last 3`, `EM ALTA: ${hot[0].replace(/ \(.*/, '')} nos últ. 3`))
+  }
+  if (cold.length) {
+    out.tags.push({ tone: 'info', icon: '🧊', text: t(`Cold — last 3 games: ${cold.join(', ')}`, `Em baixo — últimos 3 jogos: ${cold.join(', ')}`) })
+    out.profile.push(t(`COLD: ${cold[0].replace(/ \(.*/, '')} last 3`, `EM BAIXO: ${cold[0].replace(/ \(.*/, '')} nos últ. 3`))
+  }
+
+  if (played.length >= 4) {
+    const stats = (xs: number[]) => {
+      const a = xs.reduce((s, x) => s + x, 0) / xs.length
+      return { a, sd: Math.sqrt(xs.reduce((s, x) => s + (x - a) ** 2, 0) / Math.max(1, xs.length - 1)) }
+    }
+    let hit: { g: FormGame; text: string } | null = null
+    played.forEach((g, i) => {
+      const others = played.filter((_, j) => j !== i)
+      const p = stats(others.map((x) => x.pts)), f = stats(others.map((x) => x.fg3m))
+      const day = g.date ? `${g.date.slice(8, 10)}/${g.date.slice(5, 7)}` : ''
+      if (g.pts >= 15 && g.pts >= p.a + Math.max(10, 2 * p.sd))
+        hit = { g, text: t(`${g.pts} pts vs ${g.opp} (${day}), ${d1(p.a)} in the other games`, `${g.pts} pts vs ${g.opp} (${day}), ${d1(p.a)} nos outros jogos`) }
+      else if (g.fg3m >= 5 && g.fg3m >= f.a + 3)
+        hit = { g, text: t(`${g.fg3m} threes vs ${g.opp} (${day}), ${d1(f.a)} in the other games`, `${g.fg3m} triplos vs ${g.opp} (${day}), ${d1(f.a)} nos outros jogos`) }
+    })
+    if (hit) {
+      const h = hit as { g: FormGame; text: string }
+      out.tags.push({ tone: 'threat', icon: '🌋', text: t(`Streaky — can explode: ${h.text}`, `De engate — pode explodir: ${h.text}`) })
+      out.profile.push(t('Streaky — can explode', 'De engate — pode explodir'))
+    }
   }
   return out
 }
