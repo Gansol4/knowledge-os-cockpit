@@ -88,6 +88,7 @@ export type TagFacts = {
   fg2m: number; fg2a: number; fg3m: number; fg3a: number; ftm: number; fta: number
   fga_g: number; fg3a_g: number; fta_g: number; ts: number | null; usg: number | null
 }
+const twoHeavy = (s: TagFacts) => s.games >= 3 && s.fga_g >= 8 && s.fg3a >= 0.5 * s.games && s.fg3a / (s.fg2a + s.fg3a) < 1 / 3
 export function playerTags(s: TagFacts, last3: TagFacts | null, lang: Lang): { text: string; tone: Tone }[] {
   const en = lang === 'en'
   const d1 = (x: number) => x.toLocaleString(T(lang).locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
@@ -103,6 +104,12 @@ export function playerTags(s: TagFacts, last3: TagFacts | null, lang: Lang): { t
     add('info', `3-point volume: ${d1(s.fg3a_g)}/game at ${p3}%`, `Volume de triplos: ${d1(s.fg3a_g)}/jogo a ${p3}%`)
   else if (s.min >= 15 && s.fg3a < 0.5 * s.games) add('weak', 'Rarely shoots threes', 'Quase não lança de 3')
   else if (s.fg3a >= 10 && p3 != null && p3 < 25) add('weak', `Little threat from 3 (${s.fg3m}/${s.fg3a})`, `Pouca ameaça de 3 (${s.fg3m}/${s.fg3a})`)
+  // Jogador de volume que lança sobretudo de 2 (menos de 1/3 dos lançamentos de 3; quem quase não lança de 3 já tem nota acima)
+  if (twoHeavy(s)) {
+    const r3 = Math.round((100 * s.fg3a) / (s.fg2a + s.fg3a))
+    add('info', `Shoots mainly inside the arc: only ${r3}% of his shots are 3s (${d1(s.fg2a / s.games)} 2PA, ${d1(s.fg3a_g)} 3PA/game)`,
+      `Lança sobretudo de 2: só ${r3}% dos lançamentos são de 3 (${d1(s.fg2a / s.games)} de 2, ${d1(s.fg3a_g)} de 3 por jogo)`)
+  }
   if (s.fta >= 10 && pft != null && pft < 65) add('weak', `Poor free-throw shooter (${pft}%): fouling is an option`, `Lances livres fracos (${pft}%): a falta é opção`)
   if (s.fta >= 10 && pft != null && pft >= 85) add('threat', `Reliable free-throw shooter (${pft}%)`, `Lances livres seguros (${pft}%)`)
   if (s.fta_g >= 4) add('threat', `Gets to the line a lot (${d1(s.fta_g)} FTA/game)`, `Vai muito à linha (${d1(s.fta_g)} LL/jogo)`)
@@ -214,6 +221,7 @@ export function playerPlan(s: TagFacts & { trb: number }, lang: Lang): Plan {
   const efficient = s.ts != null && s.pts >= 8 && s.ts >= 60
   const inefficient = s.ts != null && s.fga_g >= 6 && s.ts < 48
   const foulProne = s.pf >= 3.5
+  const inside = twoHeavy(s)
 
   const profile: string[] = []
   if (usage || s.pts >= 12) profile.push(t('Primary scorer', 'Primeira opção de pontos'))
@@ -221,6 +229,7 @@ export function playerPlan(s: TagFacts & { trb: number }, lang: Lang): Plan {
   if (shooter) profile.push(s.fg3a_g >= 5 ? t('High-volume 3-point shooter', 'Atirador de volume') : t('Catch & shoot threat', 'Ameaça em catch & shoot'))
   else if (badVolume3) profile.push(t('Shoots 3s at low efficiency', 'Lança de 3 com pouca eficácia'))
   else if (no3) profile.push(t('Non-shooter from 3', 'Não lança de 3'))
+  if (inside) profile.push(t('Scores mainly inside the arc', 'Lança sobretudo de 2'))
   if (finisher) profile.push(t('Finishes well inside', 'Finaliza bem perto do cesto'))
   if (lineDriver) profile.push(t('Attacks the rim — draws fouls', 'Ataca o cesto — provoca faltas'))
   if (orb) profile.push(t('Crashes the offensive glass', 'Vai ao ressalto ofensivo'))
@@ -232,8 +241,9 @@ export function playerPlan(s: TagFacts & { trb: number }, lang: Lang): Plan {
   if (shooter) defend.push(t('Find him early — no open 3s', 'Encontrá-lo cedo — sem triplos abertos'), t('Stay attached — no help off', 'Colados — não ajudar a partir dele'))
   if (badVolume3) defend.push(t('Go under screens — live with his 3s', 'Passar por baixo — aceitar o triplo'))
   if (no3) defend.push(t('Sag off — protect the paint', 'Dar espaço — proteger a área'))
+  if (inside && !shooter && !badVolume3) defend.push(t('Wall up — live with his 3s', 'Fechar a área — aceitar o triplo dele'))
   if (playmaker) defend.push(t('Pressure the ball — make him a scorer, not a creator', 'Pressão na bola — que finalize, não que crie'))
-  if (finisher || (lineDriver && !weakInside)) defend.push(t('Wall up — no easy paint touches', 'Fechar a área — sem penetrações fáceis'))
+  if ((finisher || (lineDriver && !weakInside)) && !(inside && !shooter && !badVolume3)) defend.push(t('Wall up — no easy paint touches', 'Fechar a área — sem penetrações fáceis'))
   if (weakInside) defend.push(t('Push him inside — let him finish in traffic', 'Empurrá-lo para dentro — finalizar com contacto'))
   if (lineDriver) defend.push(t('Defend without fouling — show hands', 'Defender sem falta — mãos à vista'))
   if (orb) defend.push(t('Find + hit — box out every shot', 'Encontrar + bloquear em todos os lançamentos'))
