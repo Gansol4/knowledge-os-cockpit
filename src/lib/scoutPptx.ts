@@ -158,13 +158,13 @@ export async function buildScoutPptx(inp: PptInput): Promise<Blob> {
       box(s, x, 4.45, sw, 0.39, color)
       txt(s, title, { x, y: 4.45, w: sw, h: 0.39, fontSize: 14, bold: true, color: WHITE, align: 'center' })
       box(s, x, 4.84, sw, 1.52, LIGHT)
-      txt(s, items.slice(0, 5).map((t, j, arr) => ({ text: up(t), options: { bullet: { indent: 11 }, breakLine: j < arr.length - 1 } })),
+      txt(s, items.slice(0, 6).map((t, j, arr) => ({ text: up(t), options: { bullet: { indent: 11 }, breakLine: j < arr.length - 1 } })),
         { objectName: colNames[i], x: x + 0.1, y: 4.92, w: sw - 0.2, h: 1.38, fontSize: 11, bold: true, color: NAVY2, valign: 'top', paraSpaceAfter: 4, fit: 'shrink' })
     })
     box(s, X, 6.52, W, 0.44, RED)
     // Mensagem-chave: a tua; senão, o 1.º ponto de "como defender" + o 1.º de "como atacar" (os teus ou os sugeridos)
     const def = lines(d.defend, pl.defend), att = lines(d.attack, pl.attack)
-    const key = up(d.key?.trim() || [def[0], d.attack?.trim() || !pl.attack[0].match(/video|vídeo/i) ? att[0] : null].filter(Boolean).join(' — '))
+    const key = up(d.key?.trim() || [def[0], att[0] && !att[0].match(/video|vídeo/i) ? att[0] : null].filter(Boolean).join(' — '))
     if (key) txt(s, key, { objectName: 'kos:key', x: X + 0.15, y: 6.52, w: W - 0.3, h: 0.44, fontSize: bandSize(key, 15, W - 0.3), bold: true, color: WHITE, align: 'center' })
     txt(s, P.source(inp.comp), { x: 0.6, y: 7.1, w: 12, h: 0.25, fontSize: 9, color: GREY })
   }

@@ -16,6 +16,22 @@ const LANG_KEY = 'scout:lang'
 // No perfil, assistências e perdas aparecem por jogo (como os roubos); a posição na liga é calculada sobre esse valor
 const PER_GAME: Record<string, string> = { tov_pct: 'tov', ast_pct: 'ast', opp_tov_pct: 'opp_tov' }
 
+// PowerPoint: linhas por coluna (perfil, como defender, como atacar) e comparação de linhas parecidas
+type Col = 'profile' | 'defend' | 'attack'
+const COLS: Col[] = ['profile', 'defend', 'attack']
+const DECK_LINES = 6
+// Frases de recurso do sistema (quando os números não dizem nada): não entram se já tens linhas tuas
+const FILLER = /^(video review required|rever em v[ií]deo|role player|jogador de rota[cç][aã]o|bench depth|banco —|controlled closeouts|closeouts controlados|make him dribble|obrig[aá]-lo a driblar)/i
+const ownLinesOf = (text: string | undefined) => (text ?? '').split('\n').map((x) => x.replace(/^[•\-*]\s*/, '').trim()).filter(Boolean)
+const foldText = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+function similar(a: string, b: string) {
+  const A = foldText(a), B = foldText(b)
+  if (!A || !B) return false
+  if (A.includes(B) || B.includes(A)) return true
+  const wa = new Set(A.split(' ').filter((w) => w.length > 2)), wb = B.split(' ').filter((w) => w.length > 2)
+  return wb.filter((w) => wa.has(w)).length / Math.max(1, Math.min(wa.size, wb.length)) >= 0.6
+}
+
 // Médias de um conjunto de jogos (percentagens pelos totais)
 function summary(rows: Row[]) {
   const t = (k: string) => rows.reduce((a, r) => a + (n(r[k]) ?? 0), 0)
@@ -222,10 +238,18 @@ export default function Scouting() {
     return (players.length ? players : view.players.slice(0, 8)).map((p) => {
       const d = notes[p.id] ?? {}, sg = d.sugg
       const plan = { ...p.plan, profile: sg?.profile.length ? sg.profile : p.plan.profile, defend: sg?.defend.length ? sg.defend : p.plan.defend, attack: sg?.attack.length ? sg.attack : p.plan.attack }
-      // Em alta / em baixo / de engate entram sempre no topo do perfil, também quando o perfil é teu (calculado na hora, não fica gravado)
-      const ownProfile = (d.profile ?? '').trim()
-      const merged = { ...d, profile: ownProfile && p.formProfile.length ? [...p.formProfile, ownProfile].join('\n') : d.profile, pos: d.pos || p.auto.pos, height: d.height || p.auto.height, nat: d.nat || p.auto.nat, key: d.key || sg?.key || '' }
-      return { id: p.id, number: p.number, name: p.name, s: p.s, plan, data: merged, photoPath: p.photoPath }
+      // Cada coluna junta as duas fontes: em alta / em baixo / de engate no topo, depois as tuas linhas, depois as do sistema
+      // que não repetem nenhuma tua. Cabem 6 por coluna; se as tuas forem muitas, ficam pelo menos 2 do sistema.
+      const own: Record<Col, string[]> = { profile: ownLinesOf(d.profile), defend: ownLinesOf(d.defend), attack: ownLinesOf(d.attack) }
+      const cols = Object.fromEntries(COLS.map((k) => {
+        const form = k === 'profile' ? p.formProfile : []
+        const auto = plan[k].filter((a) => !form.includes(a) && !own[k].some((o) => similar(o, a)) && !(own[k].length && FILLER.test(a)))
+        const room = DECK_LINES - form.length
+        const nOwn = Math.min(own[k].length, Math.max(room - auto.length, room - 2))
+        return [k, { lines: [...form, ...own[k].slice(0, nOwn), ...auto].slice(0, DECK_LINES), own: own[k].slice(0, nOwn) }]
+      })) as Record<Col, { lines: string[]; own: string[] }>
+      const merged = { ...d, profile: cols.profile.lines.join('\n'), defend: cols.defend.lines.join('\n'), attack: cols.attack.lines.join('\n'), pos: d.pos || p.auto.pos, height: d.height || p.auto.height, nat: d.nat || p.auto.nat, key: d.key || sg?.key || '' }
+      return { id: p.id, number: p.number, name: p.name, s: p.s, plan, data: merged, shownOwn: { profile: cols.profile.own, defend: cols.defend.own, attack: cols.attack.own }, photoPath: p.photoPath }
     })
   }
 
@@ -269,15 +293,27 @@ export default function Scouting() {
         const d = notes[p.id] ?? {}
         const dp = shownBy.get(p.id)
         const plan = dp?.plan ?? p.plan
-        const own = (k: 'profile' | 'defend' | 'attack') => I.ownLines(d[k])
-        const pick = (k: 'profile' | 'defend' | 'attack') => (own(k).length ? own(k) : plan[k])
+        const own = (k: Col) => I.ownLines(d[k])
+        // O PowerPoint junta as tuas linhas com as do sistema: ao importar, só contam as tuas (as do sistema continuam automáticas)
+        const auto = new Set([...COLS.flatMap((k) => plan[k]), ...(['en', 'pt'] as const).flatMap((lg) => { const pl = playerPlan(p.s, lg); return [...pl.profile, ...pl.defend, ...pl.attack] })].map(I.fold))
+        const shownOwn = (k: Col) => dp?.shownOwn[k] ?? own(k)
+        const userCols: Partial<Record<Col | 'key', string[]>> = { key: sl.cols.key }
+        for (const k of COLS) {
+          const got = sl.cols[k]
+          if (!got) continue
+          const mine = got.filter((x) => !auto.has(I.fold(x)))
+          // tuas linhas que não couberam no slide: ficam
+          const hidden = own(k).filter((x) => !shownOwn(k).some((s) => I.fold(s) === I.fold(x)))
+          userCols[k] = mine.map(I.fold).join('|') === shownOwn(k).map(I.fold).join('|') ? own(k) : [...mine, ...hidden]
+        }
+        const pick = (k: Col) => (dp ? ownLinesOf(dp.data[k]) : own(k).length ? own(k) : plan[k])
         const def = pick('defend'), att = pick('attack')
-        const autoKey = (d.key?.trim() || d.sugg?.key?.trim() || [def[0], d.attack?.trim() || !plan.attack[0]?.match(/video|vídeo/i) ? att[0] : null].filter(Boolean).join(' — '))
-        const shown = { profile: pick('profile').filter((x) => !I.FORM_LINE.test(x)), defend: def, attack: att, key: [autoKey].filter(Boolean) }
+        const autoKey = (d.key?.trim() || d.sugg?.key?.trim() || [def[0], att[0] && !att[0].match(/video|vídeo/i) ? att[0] : null].filter(Boolean).join(' — '))
+        const shown = { profile: own('profile'), defend: own('defend'), attack: own('attack'), key: [autoKey].filter(Boolean) }
         const cands = (['en', 'pt'] as const).flatMap((lg) => { const pl = playerPlan(p.s, lg); return [...pl.profile, ...pl.defend, ...pl.attack] })
           .concat(d.sugg ? [...d.sugg.profile, ...d.sugg.defend, ...d.sugg.attack, d.sugg.key] : [])
         const label = `${p.number ? `#${p.number} ` : ''}${p.name}`
-        const c = I.diffSubject(p.id, label, d, sl.cols, shown, cands, L.locale, names)
+        const c = I.diffSubject(p.id, label, d, userCols, shown, cands, L.locale, names)
         if (c) changes.push(c)
       }
       if (!seen) out.push('Não encontrei slides de jogador neste ficheiro. É um PowerPoint de scouting gerado aqui?')
