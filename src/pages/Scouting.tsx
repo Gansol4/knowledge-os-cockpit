@@ -273,7 +273,7 @@ export default function Scouting() {
         const pick = (k: 'profile' | 'defend' | 'attack') => (own(k).length ? own(k) : plan[k])
         const def = pick('defend'), att = pick('attack')
         const autoKey = (d.key?.trim() || d.sugg?.key?.trim() || [def[0], d.attack?.trim() || !plan.attack[0]?.match(/video|vídeo/i) ? att[0] : null].filter(Boolean).join(' — '))
-        const shown = { profile: pick('profile'), defend: def, attack: att, key: [autoKey].filter(Boolean) }
+        const shown = { profile: pick('profile').filter((x) => !I.FORM_LINE.test(x)), defend: def, attack: att, key: [autoKey].filter(Boolean) }
         const cands = (['en', 'pt'] as const).flatMap((lg) => { const pl = playerPlan(p.s, lg); return [...pl.profile, ...pl.defend, ...pl.attack] })
           .concat(d.sugg ? [...d.sugg.profile, ...d.sugg.defend, ...d.sugg.attack, d.sugg.key] : [])
         const label = `${p.number ? `#${p.number} ` : ''}${p.name}`

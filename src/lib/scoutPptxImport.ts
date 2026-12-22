@@ -35,7 +35,7 @@ function shapesOf(xml: string): Shape[] {
 const near = (v: number, target: number, tol = 0.3) => Math.abs(v - target) <= tol
 const hasText = (s: Shape) => s.paras.some((p) => p.trim())
 // As linhas de forma (em alta / em baixo / de engate) são calculadas na hora: não voltam para as notas ao importar
-const FORM_LINE = /^(EM ALTA|EM BAIXO|HOT|COLD):|^(DE ENGATE|STREAKY) —/i
+export const FORM_LINE = /^(EM ALTA|EM BAIXO|HOT|COLD):|^(DE ENGATE|STREAKY) —/i
 const clean = (paras: string[]) => paras.map((t) => t.replace(/^[•\-*]\s*/, '').trim()).filter((t) => t && !FORM_LINE.test(t))
 
 export async function readScoutPptx(file: Blob): Promise<Deck> {
