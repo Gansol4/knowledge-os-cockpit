@@ -140,7 +140,7 @@ export default function Scouting() {
         })), lang)
         const plan = playerPlan(s, lang)
         plan.profile = [...form.profile, ...plan.profile]
-        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: [...form.tags, ...playerTags(s, last3, lang)], plan, auto,
+        return { id, name: String(rs[0].name), number: String(rs[rs.length - 1].number ?? ''), s, last3, tags: [...form.tags, ...playerTags(s, last3, lang)], plan, formProfile: form.profile, auto,
           photoUrl: bio?.photo_url ?? null, photoPath: bio?.photo_path ?? null }
       })
       .sort((a, b) => b.s.min - a.s.min)
@@ -222,7 +222,9 @@ export default function Scouting() {
     return (players.length ? players : view.players.slice(0, 8)).map((p) => {
       const d = notes[p.id] ?? {}, sg = d.sugg
       const plan = { ...p.plan, profile: sg?.profile.length ? sg.profile : p.plan.profile, defend: sg?.defend.length ? sg.defend : p.plan.defend, attack: sg?.attack.length ? sg.attack : p.plan.attack }
-      const merged = { ...d, pos: d.pos || p.auto.pos, height: d.height || p.auto.height, nat: d.nat || p.auto.nat, key: d.key || sg?.key || '' }
+      // Em alta / em baixo / de engate entram sempre no topo do perfil, também quando o perfil é teu (calculado na hora, não fica gravado)
+      const ownProfile = (d.profile ?? '').trim()
+      const merged = { ...d, profile: ownProfile && p.formProfile.length ? [...p.formProfile, ownProfile].join('\n') : d.profile, pos: d.pos || p.auto.pos, height: d.height || p.auto.height, nat: d.nat || p.auto.nat, key: d.key || sg?.key || '' }
       return { id: p.id, number: p.number, name: p.name, s: p.s, plan, data: merged, photoPath: p.photoPath }
     })
   }
