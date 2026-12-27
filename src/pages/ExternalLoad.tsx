@@ -53,7 +53,15 @@ export default function ExternalLoad() {
         <button className={mode === 'athlete' ? 'active' : ''} onClick={() => setMode('athlete')}>Atleta</button>
       </div>
       {mode === 'team' && <Team athletes={athletes} onOpen={openAthlete} />}
-      {mode === 'session' && <Session sessions={sessions} onOpen={openAthlete} />}
+      {mode === 'session' && (
+        <>
+          <NoGpsTraining
+            athletes={[...athletes].sort((a, b) => a.name.localeCompare(b.name)).map((a) => ({ id: a.id, name: a.name }))}
+            onSaved={() => { G.loadEstimates().then(setEst); G.loadAlerts().then(setAlerts) }}
+          />
+          <Session sessions={sessions} onOpen={openAthlete} />
+        </>
+      )}
       {mode === 'athlete' && (
         <>
           <div className="row filters">
@@ -195,5 +203,66 @@ function Session({ sessions, onOpen }: { sessions: G.TeamSession[]; onOpen: (id:
       <p className="muted small">Intens. = % da intensidade média do próprio atleta em jogo, por minuto. A cor de cada atleta compara a sessão com os treinos dele na época.</p>
       <ColorLegend />
     </>
+  )
+}
+
+// Treino sem GPS (fora, avaria, treino noutro pavilhão): data, minutos, cor e quem treinou.
+// A carga é estimada com o treino típico dessa cor de cada atleta (ou da equipa) e entra nos rácios e alertas.
+const COLORS: { v: G.SessionColor; label: string }[] = [
+  { v: 'green', label: 'Verde (recuperação)' }, { v: 'yellow', label: 'Amarelo' }, { v: 'moderate', label: 'Moderado' },
+  { v: 'orange', label: 'Laranja' }, { v: 'red', label: 'Vermelho' },
+]
+function NoGpsTraining({ athletes, onSaved }: { athletes: { id: string; name: string }[]; onSaved: () => void }) {
+  const [day, setDay] = useState('')
+  const [minutes, setMinutes] = useState('60')
+  const [color, setColor] = useState<G.SessionColor>('orange')
+  const [note, setNote] = useState('')
+  const [out, setOut] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const toggle = (id: string) => setOut((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  async function save() {
+    const m = Number(minutes.replace(',', '.'))
+    if (!day || !(m > 0)) { setMsg('Indica a data e os minutos.'); return }
+    setBusy(true); setMsg(null)
+    const present = athletes.filter((a) => !out.has(a.id)).map((a) => a.id)
+    const err = await G.saveNoGpsTraining(day, m, color, note.trim(), present, [...out])
+    setBusy(false)
+    setMsg(err ?? `✓ Guardado: ${present.length} atletas, ${m} min. A carga estimada aparece no perfil de cada atleta e nos rácios.`)
+    if (!err) onSaved()
+  }
+  async function remove() {
+    if (!day || !confirm('Apagar o treino sem GPS indicado para este dia?')) return
+    setBusy(true)
+    const err = await G.removeNoGpsTraining(day)
+    setBusy(false)
+    setMsg(err ?? '✓ Apagado.')
+    if (!err) onSaved()
+  }
+  return (
+    <details className="card nogps-form">
+      <summary><b>➕ Treino sem GPS</b> <span className="muted small">(fora, sem coletes, outro pavilhão)</span></summary>
+      <div className="row filters">
+        <input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+        <input type="number" min="1" step="1" value={minutes} onChange={(e) => setMinutes(e.target.value)} style={{ width: 80 }} aria-label="Minutos" /> min
+        <select value={color} onChange={(e) => setColor(e.target.value as G.SessionColor)}>
+          {COLORS.map((c) => <option key={c.v} value={c.v}>{c.label}</option>)}
+        </select>
+      </div>
+      <input type="text" placeholder="Nota (opcional), ex: Treino no Queluz" value={note} onChange={(e) => setNote(e.target.value)} style={{ width: '100%' }} />
+      <p className="muted small">Quem treinou (toca para tirar quem não treinou):</p>
+      <div className="chips">
+        {athletes.map((a) => (
+          <button key={a.id} type="button" className={`chip${out.has(a.id) ? ' off' : ''}`} onClick={() => toggle(a.id)}>
+            {out.has(a.id) ? '✕ ' : '✓ '}{a.name}
+          </button>
+        ))}
+      </div>
+      <div className="row">
+        <button className="primary" disabled={busy} onClick={save}>Guardar</button>
+        <button className="ghost" disabled={busy || !day} onClick={remove}>Apagar este dia</button>
+      </div>
+      {msg && <p className={msg.startsWith('✓') ? 'muted small' : 'error'}>{msg}</p>}
+    </details>
   )
 }

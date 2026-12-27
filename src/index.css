@@ -398,3 +398,8 @@ td.up, td.down { color: var(--text); }
 .md hr { border: none; border-top: 1px solid var(--line); margin: 10px 0; }
 .trainer-input { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: flex-end; background: var(--bg); padding: 8px 0; }
 .trainer-input textarea { flex: 1; }
+
+/* Treino sem GPS */
+.nogps-form summary { cursor: pointer; }
+.nogps-form .chip { background: none; cursor: pointer; }
+.nogps-form .chip.off { opacity: 0.45; text-decoration: line-through; }

@@ -134,6 +134,21 @@ export async function saveMinutes(e: Pick<Estimate, 'person_id' | 'session_date'
   return error?.message ?? null
 }
 
+// Treino sem GPS (migration 063): minutos e cor para cada atleta; quem não treinou fica com 0. A estimativa de carga usa o
+// treino típico dessa cor do atleta (ou da equipa). remove = apaga o que foi indicado para esse dia.
+export async function saveNoGpsTraining(day: string, minutes: number, color: SessionColor, note: string, present: string[], absent: string[]): Promise<string | null> {
+  const rows = [
+    ...present.map((person_id) => ({ person_id, session_date: day, kind: 'training', minutes, color, note: note || null })),
+    ...absent.map((person_id) => ({ person_id, session_date: day, kind: 'training', minutes: 0, color, note: note || null })),
+  ]
+  const { error } = await supabase.from('gps_minutes').upsert(rows, { onConflict: 'person_id,session_date,kind' })
+  return error ? (/color/.test(error.message) ? 'Falta correr a migração 063 no Supabase.' : error.message) : null
+}
+export async function removeNoGpsTraining(day: string): Promise<string | null> {
+  const { error } = await supabase.from('gps_minutes').delete().eq('session_date', day).eq('kind', 'training').not('color', 'is', null)
+  return error?.message ?? null
+}
+
 type Load = { session_date: string; kind: 'training' | 'game'; aal: number | null; jumps: number | null }
 const estimated = (e: Estimate[]) => e.filter((x) => x.status === 'estimated')
 
