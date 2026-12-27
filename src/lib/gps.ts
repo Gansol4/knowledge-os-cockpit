@@ -87,7 +87,8 @@ export type TeamSession = GpsSession & { person_id: string; person_name: string 
 
 // Todas as sessões de todos os atletas (separador Carga externa)
 export async function loadAllGps(): Promise<TeamSession[] | null> {
-  return (await selectSessions((q) => q, ', person_id, people ( name )')) as TeamSession[] | null
+  // só atletas ativos (quem saiu da equipa fica com o histórico no perfil, mas sai da equipa e do formulário)
+  return (await selectSessions((q) => q.eq('people.active', true), ', person_id, people!inner ( name, active )')) as TeamSession[] | null
 }
 
 // Com as colunas da 046 se já existirem; senão sem elas (a migration pode ainda não ter corrido)
