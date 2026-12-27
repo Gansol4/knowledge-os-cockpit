@@ -378,3 +378,23 @@ td.up, td.down { color: var(--text); }
 /* Sessões sem GPS: minutos que se podem corrigir */
 .linklike { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline dotted; cursor: pointer; }
 .min-input { width: 4.5em; }
+
+/* Agente de treino */
+.trainer-head select { flex: 1; min-width: 0; }
+.trainer-examples { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.trainer-examples button { text-align: left; white-space: normal; }
+.trainer-msgs { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.bubble { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--card); }
+.bubble.user { align-self: flex-end; max-width: 85%; background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.bubble.err { border-color: var(--error); }
+.bubble .user-text { margin: 0; white-space: pre-wrap; }
+.bubble .tools { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+.bubble .tools .chip { margin: 2px 0; }
+.md p { margin: 4px 0; }
+.md ul { margin: 4px 0; padding-left: 20px; }
+.md li { margin: 2px 0; }
+.md-h { font-weight: 700; margin: 10px 0 4px; }
+.md-h1, .md-h2 { font-size: 1.05rem; }
+.md hr { border: none; border-top: 1px solid var(--line); margin: 10px 0; }
+.trainer-input { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: flex-end; background: var(--bg); padding: 8px 0; }
+.trainer-input textarea { flex: 1; }
