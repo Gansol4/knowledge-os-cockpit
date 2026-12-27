@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 
 // Agente de treino (função training-agent, migration 059): conversas guardadas sobre exercícios, sessões e planos.
 type Conv = { id: string; title: string; updated_at: string }
-type Msg = { id: string; role: 'user' | 'assistant'; content: string; tools: string[]; status: 'working' | 'done' | 'error'; created_at: string }
+type Msg = { id: string; role: 'user' | 'assistant'; content: string; tools: string[]; status: 'working' | 'done' | 'error'; created_at: string; usage?: { cost_usd?: number } | null }
 
 const EXAMPLES = [
   'Tenho 30 min de individual com o Gameiro amanhã. O que tenho registado sobre ele e o que trabalhamos?',
@@ -68,7 +68,7 @@ export default function Trainer() {
   }, [])
 
   const loadMsgs = useCallback(async (id: string) => {
-    const { data, error } = await supabase.from('agent_messages').select('id, role, content, tools, status, created_at').eq('conversation_id', id).order('created_at')
+    const { data, error } = await supabase.from('agent_messages').select('id, role, content, tools, status, created_at, usage').eq('conversation_id', id).order('created_at')
     if (error) setError(error.message)
     else setMsgs((data ?? []) as Msg[])
   }, [])
@@ -140,7 +140,7 @@ export default function Trainer() {
           <div key={m.id} className={`bubble ${m.role}${m.status === 'error' ? ' err' : ''}`}>
             {m.role === 'assistant' && m.tools?.length > 0 && (
               <details className="tools" open={m.status === 'working'}>
-                <summary>{m.status === 'working' ? '🔎 A consultar…' : `🔎 Consultou ${m.tools.length}`}</summary>
+                <summary>{m.status === 'working' ? '🔎 A consultar…' : `🔎 Consultou ${m.tools.length}${m.usage?.cost_usd != null ? ` · ≈ ${m.usage.cost_usd.toFixed(2).replace('.', ',')} $` : ''}`}</summary>
                 {m.tools.map((t, i) => <Fragment key={i}><span className="chip">{t}</span> </Fragment>)}
               </details>
             )}
