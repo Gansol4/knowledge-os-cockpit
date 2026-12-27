@@ -11,15 +11,18 @@ const EXAMPLES = [
   'Prepara uma sessão de 20 min de tiro para os exteriores, tendo em conta a carga desta semana.',
 ]
 
-// Markdown simples (títulos, listas, negrito, itálico) sem HTML injetado
+// Markdown simples (títulos, listas, negrito, itálico, links http) sem HTML injetado
 function inline(text: string): ReactNode[] {
   const out: ReactNode[] = []
-  const re = /\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*/g
+  const re = /\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)]*[^\s).,;:!?])/g
   let last = 0
   let m: RegExpExecArray | null
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index))
-    out.push(m[1] ? <strong key={m.index}>{m[1]}</strong> : <em key={m.index}>{m[2]}</em>)
+    const url = m[4] ?? m[5]
+    out.push(m[1] ? <strong key={m.index}>{m[1]}</strong>
+      : m[2] ? <em key={m.index}>{m[2]}</em>
+      : <a key={m.index} href={url} target="_blank" rel="noopener noreferrer">{m[3] ?? url}</a>)
     last = m.index + m[0].length
   }
   if (last < text.length) out.push(text.slice(last))
@@ -125,7 +128,7 @@ export default function Trainer() {
       {!current && (
         <div className="card">
           <p><strong>Agente de treino</strong> — exercícios, sessões, planeamento e planos.</p>
-          <p className="muted">Consulta os teus registos (dificuldades de jogadores e da equipa, aprendizagens, ideias), as bibliotecas de basket e ginásio, os planos em vigor, o calendário, a carga GPS e a estatística. As conversas ficam guardadas.</p>
+          <p className="muted">Consulta os teus registos (dificuldades de jogadores e da equipa, aprendizagens, ideias), as bibliotecas de basket e ginásio, os planos em vigor, o calendário, a carga GPS, a estatística, a tua bibliografia (pasta "05. Bibliografia" do Obsidian) e, quando pedires, a internet. As conversas ficam guardadas.</p>
           <div className="trainer-examples">
             {EXAMPLES.map((e) => <button key={e} className="ghost" onClick={() => send(e)} disabled={sending}>{e}</button>)}
           </div>
