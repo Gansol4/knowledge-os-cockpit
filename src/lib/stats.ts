@@ -194,13 +194,25 @@ export async function loadNextGames(teams: Team[]): Promise<NextGame[]> {
     .eq('event_type', 'Game').neq('status', 'Cancelled').gte('start_at', new Date(Date.now() - 6 * 3_600_000).toISOString())
     .order('start_at').limit(20)
   if (error) throw error
+  // Jornada de um jogo da Liga que mudou de data: o evento novo pode vir sem "J<n>:" (ex: "Jogo: x Sporting CP (F)");
+  // a jornada vem do evento cancelado com o mesmo adversário
+  const { data: old } = await supabase.from('events').select('title').eq('event_type', 'Game').eq('status', 'Cancelled')
+    .gte('start_at', new Date(Date.now() - 30 * 86_400_000).toISOString()).limit(40)
   return (data ?? []).flatMap((e) => {
-    const comp = /^\s*J\s*\d+/i.test(e.title) ? LIGA : /\bFEC\b|\bFIBA\b|europe cup/i.test(e.title) ? FEC : null
+    const clean = e.title.replace(/\b(FEC|FIBA|Europe|Cup|Jogo)\b/gi, ' ')
+    const fec = /\bFEC\b|\bFIBA\b|europe cup/i.test(e.title)
+    // Sem "J<n>:" nem Europe Cup: se o adversário é uma equipa da Liga, é jogo da Liga
+    const comp = /^\s*J\s*\d+/i.test(e.title) ? LIGA : fec ? FEC : teamFromTitle(clean, teams.filter((x) => x.comps.includes(LIGA))) ? LIGA : null
     if (!comp) return []
-    const t = teamFromTitle(e.title.replace(/\b(FEC|FIBA|Europe|Cup|Jogo)\b/gi, ' '), teams.filter((x) => x.comps.includes(comp)))
+    const t = teamFromTitle(clean, teams.filter((x) => x.comps.includes(comp)))
     if (!t) return []
     const side = e.title.match(/\((C|F)\)\s*$/i)?.[1]?.toUpperCase()
-    return [{ teamId: t.id, comp, title: e.title, start_at: e.start_at, home: side ? side === 'C' : null, round: comp === LIGA ? Number(e.title.match(/J\s*(\d+)/i)?.[1]) || null : null }]
+    let round = comp === LIGA ? Number(e.title.match(/J\s*(\d+)/i)?.[1]) || null : null
+    if (comp === LIGA && !round) {
+      const was = (old ?? []).find((o) => /^\s*J\s*\d+/i.test(o.title) && teamFromTitle(o.title, teams.filter((x) => x.comps.includes(LIGA)))?.id === t.id)
+      round = was ? Number(was.title.match(/J\s*(\d+)/i)?.[1]) || null : null
+    }
+    return [{ teamId: t.id, comp, title: e.title, start_at: e.start_at, home: side ? side === 'C' : null, round }]
   })
 }
 
