@@ -4,7 +4,7 @@ import { supabase } from './supabase'
 // As regras são as mesmas das funções SQL usadas pelo WhatsApp (fin_month_summary, fin_budget_status).
 export type Kind = 'expense' | 'income' | 'saving'
 export type Scope = 'personal' | 'family'
-export type Category = { id: string; name: string; kind: 'expense' | 'income'; emoji: string; family_default: boolean; active: boolean; sort: number }
+export type Category = { id: string; name: string; kind: Kind; emoji: string; family_default: boolean; active: boolean; sort: number }
 export type Budget = { category_id: string; valid_from: string; amount: number }
 export type Tx = {
   id: string; occurred_on: string; amount: number; kind: Kind; category_id: string | null
@@ -89,15 +89,14 @@ function check(r: { error: { message: string } | null }) {
 
 // Grava um movimento. Ao mudar a categoria de uma loja, aprende a regra (como no WhatsApp): devolve o nome da loja.
 export async function saveTx(draft: TxDraft, before: Tx | null): Promise<string | null> {
-  const row = { ...draft, category_id: draft.kind === 'saving' ? null : draft.category_id }
   if (before) {
-    const r = await supabase.from('fin_transactions').update({ ...row, updated_at: new Date().toISOString() }).eq('id', before.id).select('id')
+    const r = await supabase.from('fin_transactions').update({ ...draft, updated_at: new Date().toISOString() }).eq('id', before.id).select('id')
     check(r)
     if (!r.data?.length) throw new Error('Este movimento já não existe. Atualiza a página.')
-  } else check(await supabase.from('fin_transactions').insert({ ...row, source: 'cockpit' }))
-  if (!before || !row.category_id || !row.merchant || row.category_id === before.category_id) return null
-  check(await supabase.from('fin_merchant_rules').upsert({ pattern: fold(row.merchant), category_id: row.category_id }))
-  return row.merchant
+  } else check(await supabase.from('fin_transactions').insert({ ...draft, source: 'cockpit' }))
+  if (!before || !draft.category_id || !draft.merchant || draft.category_id === before.category_id) return null
+  check(await supabase.from('fin_merchant_rules').upsert({ pattern: fold(draft.merchant), category_id: draft.category_id }))
+  return draft.merchant
 }
 
 // Nunca apaga a sério: fica anulado e pode ser recuperado
@@ -115,7 +114,7 @@ export async function saveCategory(c: Pick<Category, 'name' | 'emoji' | 'family_
   check(r)
 }
 
-export async function addCategory(name: string, kind: 'expense' | 'income', emoji: string, sort: number) {
+export async function addCategory(name: string, kind: Kind, emoji: string, sort: number) {
   const r = await supabase.from('fin_categories').insert({ name, kind, emoji: emoji || '💶', sort })
   if (r.error?.message.includes('duplicate key')) throw new Error(`Já existe uma categoria chamada "${name}".`)
   check(r)

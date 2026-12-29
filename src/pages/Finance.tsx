@@ -113,7 +113,7 @@ function Month({ d, month, scope, money, onCategory, onBudgets }: {
       <section className="tiles fin-tiles">
         <div className="tile"><span className="tile-label">Despesas</span><span className="tile-value">{money(s.expense)}</span></div>
         <div className="tile"><span className="tile-label">Receitas</span><span className="tile-value">{money(s.income)}</span></div>
-        <div className="tile"><span className="tile-label">Poupança</span><span className="tile-value">{money(s.saving)}</span></div>
+        <div className="tile"><span className="tile-label">Poupança e investimentos</span><span className="tile-value">{money(s.saving)}</span></div>
         <div className="tile"><span className="tile-label">Saldo do mês</span><span className="tile-value">{money(s.balance)}</span></div>
       </section>
 
@@ -188,7 +188,7 @@ function Movements({ d, month, scope, money, hidden, catFilter, setCatFilter, on
         const what = [t.merchant, t.description].filter(Boolean).join(' · ')
         return (
           <button key={t.id} className="item-row" disabled={hidden} onClick={() => setEditing(t.id)}>
-            <span aria-hidden="true">{t.kind === 'saving' ? '🐷' : c?.emoji}</span>
+            <span aria-hidden="true">{c?.emoji ?? '🐷'}</span>
             <span className="item-row-main">
               <span className="item-row-title">{what || c?.name || KIND_PT[t.kind]}</span>
               <span className="small muted">
@@ -225,7 +225,9 @@ function TxForm({ d, month, tx, onCancel, onDone }: {
   }
   function pickKind(k: F.Kind) {
     setKind(k)
-    setCategoryId('')
+    // Se só há uma categoria deste tipo (ex: poupança), fica logo escolhida
+    const only = d.categories.filter((c) => c.kind === k && c.active)
+    pickCategory(only.length === 1 ? only[0].id : '')
   }
   async function run(f: () => Promise<{ text: string; undoId?: string }>) {
     setBusy(true)
@@ -238,10 +240,10 @@ function TxForm({ d, month, tx, onCancel, onDone }: {
     if (!n) return setError('Escreve um valor válido, por exemplo 23,50.')
     if (!day) return setError('Escolhe o dia.')
     if (day > today) return setError('Esse dia ainda não chegou.')
-    if (kind !== 'saving' && !categoryId) return setError('Escolhe a categoria.')
+    if (!categoryId) return setError('Escolhe a categoria.')
     run(async () => {
       const learned = await F.saveTx({
-        kind, amount: n, occurred_on: day, category_id: kind === 'saving' ? null : categoryId,
+        kind, amount: n, occurred_on: day, category_id: categoryId,
         merchant: merchant.trim() || null, description: description.trim() || null, scope,
       }, tx)
       const elsewhere = F.monthOf(day) !== month ? ` Está em ${F.monthLabel(F.monthOf(day))}.` : ''
@@ -259,14 +261,12 @@ function TxForm({ d, month, tx, onCancel, onDone }: {
       <div className="fin-form">
         <label>Valor (€)<input inputMode="decimal" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="23,50" /></label>
         <label>Dia<input type="date" max={today} value={day} onChange={(e) => setDay(e.target.value)} /></label>
-        {kind !== 'saving' && (
-          <label>Categoria
-            <select value={categoryId} onChange={(e) => pickCategory(e.target.value)}>
-              <option value="">Escolher…</option>
-              {cats.map((c) => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
-            </select>
-          </label>
-        )}
+        <label>Categoria
+          <select value={categoryId} onChange={(e) => pickCategory(e.target.value)}>
+            <option value="">Escolher…</option>
+            {cats.map((c) => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
+          </select>
+        </label>
         <label>Loja ou entidade<input maxLength={80} value={merchant} onChange={(e) => setMerchant(e.target.value)} /></label>
         <label>Descrição<input maxLength={200} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
         <label>Âmbito
@@ -296,7 +296,7 @@ function TxForm({ d, month, tx, onCancel, onDone }: {
 function Categories({ d, month, hidden, onChanged }: { d: F.Data; month: string; hidden: boolean; onChanged: (text: string) => Promise<void> }) {
   const [name, setName] = useState('')
   const [emoji, setEmoji] = useState('')
-  const [kind, setKind] = useState<'expense' | 'income'>('expense')
+  const [kind, setKind] = useState<F.Kind>('expense')
   const [error, setError] = useState<string | null>(null)
 
   async function add(e: FormEvent) {
@@ -315,9 +315,9 @@ function Categories({ d, month, hidden, onChanged }: { d: F.Data; month: string;
       <p className="small muted">
         Os orçamentos que mudares valem a partir de {F.monthLabel(month)}; os meses anteriores ficam como estavam. Vazio = sem orçamento.
       </p>
-      {(['expense', 'income'] as const).map((k) => (
+      {(['expense', 'income', 'saving'] as const).map((k) => (
         <section key={k}>
-          <h2 className="section-title">{k === 'expense' ? 'Despesas' : 'Receitas'}</h2>
+          <h2 className="section-title">{k === 'expense' ? 'Despesas' : k === 'income' ? 'Receitas' : 'Poupança'}</h2>
           {d.categories.filter((c) => c.kind === k).map((c) => (
             <CategoryRow key={c.id} c={c} month={month} budget={F.budgetFor(d.budgets, c.id, month)} hidden={hidden} onChanged={onChanged} />
           ))}
@@ -329,9 +329,10 @@ function Categories({ d, month, hidden, onChanged }: { d: F.Data; month: string;
           <label>Nome<input maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="Animais" /></label>
           <label>Emoji<input maxLength={8} value={emoji} onChange={(e) => setEmoji(e.target.value)} placeholder="🐶" /></label>
           <label>Tipo
-            <select value={kind} onChange={(e) => setKind(e.target.value as 'expense' | 'income')}>
+            <select value={kind} onChange={(e) => setKind(e.target.value as F.Kind)}>
               <option value="expense">Despesa</option>
               <option value="income">Receita</option>
+              <option value="saving">Poupança</option>
             </select>
           </label>
         </div>
