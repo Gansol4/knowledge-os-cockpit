@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as G from '../lib/gps'
 import GpsProfile, { AlertList, ColorChip, ColorLegend, MdCompare } from '../components/GpsProfile'
+import LoadReport from '../components/LoadReport'
 
 // Carga externa (GPS Kinexon): equipa (estado e alertas de cada atleta), sessão (todos os atletas num treino)
 // e atleta (perfil completo).
@@ -11,7 +12,7 @@ const dm = (d: string) => fmtDay.format(new Date(d + 'T12:00:00'))
 type Athlete = { id: string; name: string; sessions: G.TeamSession[]; lastDay: string; r7: ReturnType<typeof G.rolling>; alerts: G.GpsAlert[] }
 
 export default function ExternalLoad() {
-  const [mode, setMode] = useState<'team' | 'session' | 'athlete'>('team')
+  const [mode, setMode] = useState<'team' | 'session' | 'athlete' | 'report'>('team')
   const [sessions, setSessions] = useState<G.TeamSession[] | null>(null)
   const [alerts, setAlerts] = useState<G.GpsAlert[]>([])
   const [est, setEst] = useState<G.Estimate[]>([])
@@ -51,8 +52,10 @@ export default function ExternalLoad() {
         <button className={mode === 'team' ? 'active' : ''} onClick={() => setMode('team')}>Equipa</button>
         <button className={mode === 'session' ? 'active' : ''} onClick={() => setMode('session')}>Sessão</button>
         <button className={mode === 'athlete' ? 'active' : ''} onClick={() => setMode('athlete')}>Atleta</button>
+        <button className={mode === 'report' ? 'active' : ''} onClick={() => setMode('report')}>Relatório</button>
       </div>
       {mode === 'team' && <Team athletes={athletes} onOpen={openAthlete} />}
+      {mode === 'report' && <LoadReport sessions={sessions} est={est} />}
       {mode === 'session' && (
         <>
           <NoGpsTraining

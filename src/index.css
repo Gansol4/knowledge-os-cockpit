@@ -418,6 +418,7 @@ td.up, td.down { color: var(--text); }
 .fin-fill.over { background: var(--flag-red); }
 .fin-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .fin-form input, .fin-form select { width: 100%; }
+.fin-budgets { display: flex; flex-direction: column; align-items: flex-end; }
 .fin-del { color: var(--error); margin-left: auto; }
 label.inline input[type='checkbox'] { min-height: 0; width: 18px; height: 18px; }
 .fin-bar-top .seg { margin-bottom: 0; }
@@ -429,3 +430,13 @@ label.inline input[type='checkbox'] { min-height: 0; width: 18px; height: 18px; 
 .md-compare { white-space: nowrap; }
 .md-compare .md-high { color: var(--danger, #c0392b); font-weight: 600; }
 .md-compare .md-low { color: #2c6fbb; font-weight: 600; }
+
+/* Relatório de carga para partilhar */
+.report-grid { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 820px) { .report-grid { grid-template-columns: 1fr; } }
+.report-edit h4 { margin: 12px 0 6px; } .report-edit h4:first-child { margin-top: 0; }
+.report-line { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
+.report-line input { margin-top: 3px; flex: none; }
+.report-edit textarea { width: 100%; }
+.report-edit .row { flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.report-preview img { width: 100%; border: 1px solid var(--line); border-radius: 12px; display: block; }
