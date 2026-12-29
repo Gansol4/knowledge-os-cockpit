@@ -1,0 +1,1 @@
+import{a as e}from"./index-BETOb5_K.js";var t=e(((e,t)=>{t.exports={}}));export default t();
