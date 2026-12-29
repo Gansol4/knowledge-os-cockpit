@@ -403,3 +403,29 @@ td.up, td.down { color: var(--text); }
 .nogps-form summary { cursor: pointer; }
 .nogps-form .chip { background: none; cursor: pointer; }
 .nogps-form .chip.off { opacity: 0.45; text-decoration: line-through; }
+
+/* Finanças: barra única por categoria (gasto face ao orçamento); o estado vem sempre com ícone e texto */
+.fin-bar-top { justify-content: space-between; margin-bottom: 10px; }
+.fin-tiles { margin-top: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.fin-tiles .tile-value { font-size: 1.3rem; white-space: nowrap; }
+.fin-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-cat { display: flex; flex-direction: column; gap: 5px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 10px 0; }
+.fin-cat:hover .fin-track { outline: 1px solid var(--muted); }
+.fin-cat-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; }
+.fin-track { display: block; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
+.fin-fill { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--s1); }
+.fin-fill.near { background: var(--flag-yellow); }
+.fin-fill.over { background: var(--flag-red); }
+.fin-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.fin-form input, .fin-form select { width: 100%; }
+.fin-del { color: var(--error); margin-left: auto; }
+label.inline input[type='checkbox'] { min-height: 0; width: 18px; height: 18px; }
+.fin-bar-top .seg { margin-bottom: 0; }
+.fin-filters input { flex: 1 1 100%; }
+.fin-filters select { flex: 1 1 140px; min-width: 0; }
+@media (max-width: 520px) { .fin-bar-top { flex-wrap: nowrap; gap: 6px; } .fin-bar-top button { padding: 8px 9px; white-space: nowrap; font-size: 0.88rem; } }
+
+/* Treino face ao mesmo dia do microciclo (067) */
+.md-compare { white-space: nowrap; }
+.md-compare .md-high { color: var(--danger, #c0392b); font-weight: 600; }
+.md-compare .md-low { color: #2c6fbb; font-weight: 600; }

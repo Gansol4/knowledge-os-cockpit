@@ -9,8 +9,9 @@ import Journal from './Journal'
 import Stats from './Stats'
 import ExternalLoad from './ExternalLoad'
 import Trainer from './Trainer'
+import Finance from './Finance'
 
-type Tab = 'agenda' | 'inbox' | 'review' | 'items' | 'people' | 'journal' | 'stats' | 'load' | 'trainer'
+type Tab = 'agenda' | 'inbox' | 'review' | 'items' | 'people' | 'journal' | 'stats' | 'load' | 'trainer' | 'finance'
 
 export default function Shell({ email }: { email: string }) {
   const [tab, setTab] = useState<Tab>('inbox')
@@ -73,6 +74,9 @@ export default function Shell({ email }: { email: string }) {
         <button className={tab === 'trainer' ? 'active' : ''} onClick={() => setTab('trainer')}>
           Treino
         </button>
+        <button className={tab === 'finance' ? 'active' : ''} onClick={() => setTab('finance')}>
+          Finanças
+        </button>
       </nav>
 
       {tab === 'inbox' && <Inbox onCount={setInboxCount} />}
@@ -84,6 +88,7 @@ export default function Shell({ email }: { email: string }) {
       {tab === 'stats' && <Stats />}
       {tab === 'load' && <ExternalLoad />}
       {tab === 'trainer' && <Trainer />}
+      {tab === 'finance' && <Finance />}
     </div>
   )
 }
