@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as G from '../lib/gps'
-import GpsProfile, { AlertList, ColorChip, ColorLegend } from '../components/GpsProfile'
+import GpsProfile, { AlertList, ColorChip, ColorLegend, MdCompare } from '../components/GpsProfile'
 
 // Carga externa (GPS Kinexon): equipa (estado e alertas de cada atleta), sessão (todos os atletas num treino)
 // e atleta (perfil completo).
@@ -175,6 +175,7 @@ function Session({ sessions, onOpen }: { sessions: G.TeamSession[]; onOpen: (id:
                 <thead>
                   <tr>
                     <th>Atleta</th><th>Cor</th><th className="num">Intens.</th>
+                    {ss.some((s) => s.md_vol_pct != null) && <th className="num" title="Face ao mesmo dia do microciclo: V = volume, I = intensidade, em % do típico">vs {ss[0].md ?? 'MD'} típico</th>}
                     {cols.map((c) => <th key={c.key} className="num">{c.label}</th>)}
                   </tr>
                 </thead>
@@ -184,6 +185,7 @@ function Session({ sessions, onOpen }: { sessions: G.TeamSession[]; onOpen: (id:
                       <td><b>{s.person_name}</b></td>
                       <td><ColorChip color={s.color} full /></td>
                       <td className="num">{s.intensity_pct != null ? `${G.fmtNum(s.intensity_pct)}%` : '–'}</td>
+                      {ss.some((x) => x.md_vol_pct != null) && <td className="num"><MdCompare s={s} /></td>}
                       {cols.map((c) => <td key={c.key} className="num">{G.fmtNum(s[c.key] as number | null, c.dec)}</td>)}
                     </tr>
                   ))}
@@ -191,6 +193,7 @@ function Session({ sessions, onOpen }: { sessions: G.TeamSession[]; onOpen: (id:
                     <tr className="muted">
                       <td>Média</td><td />
                       <td className="num">{G.fmtNum(G.avg(ss, 'intensity_pct'))}%</td>
+                      {ss.some((x) => x.md_vol_pct != null) && <td />}
                       {cols.map((c) => <td key={c.key} className="num">{G.fmtNum(G.avg(ss, c.key), c.dec)}</td>)}
                     </tr>
                   )}
@@ -200,7 +203,7 @@ function Session({ sessions, onOpen }: { sessions: G.TeamSession[]; onOpen: (id:
           </div>
         )
       })}
-      <p className="muted small">Intens. = % da intensidade média do próprio atleta em jogo, por minuto. A cor de cada atleta compara a sessão com os treinos dele na época.</p>
+      <p className="muted small">vs MD típico = o treino face aos outros treinos do mesmo dia do microciclo (V = volume, I = intensidade por minuto); a vermelho acima de 115%, a azul abaixo de 85%. Intens. = % da intensidade média do próprio atleta em jogo, por minuto. A cor de cada atleta compara a sessão com os treinos dele na época.</p>
       <ColorLegend />
     </>
   )

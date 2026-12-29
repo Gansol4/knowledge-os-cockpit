@@ -7,6 +7,21 @@ const fmtDay = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digi
 const dm = (day: string) => fmtDay.format(new Date(day + 'T12:00:00'))
 
 // Etiqueta da cor do treino (sempre com texto, nunca só a cor)
+// Treino face ao mesmo dia do microciclo (MD-2 com MD-2…): volume e intensidade em % do típico; ±15% fica marcado
+export function MdCompare({ s, long }: { s: G.GpsSession; long?: boolean }) {
+  if (s.kind !== 'training' || s.md_vol_pct == null || s.md_int_pct == null) return <span className="muted">–</span>
+  const off = (v: number) => (v >= 115 ? 'md-high' : v <= 85 ? 'md-low' : '')
+  const ref = s.md_ref === 'own' ? `típico dele em ${s.md} (${s.md_ref_n} treinos)` : `típico da equipa em ${s.md} (${s.md_ref_n} dias)`
+  return (
+    <span className="md-compare" title={`Face ao ${ref}. Volume = distância e carga; intensidade = o mesmo por minuto.`}>
+      <span className={off(s.md_vol_pct)}>{long ? 'volume ' : 'V '}{G.fmtNum(s.md_vol_pct)}%</span>
+      {' · '}
+      <span className={off(s.md_int_pct)}>{long ? 'intensidade ' : 'I '}{G.fmtNum(s.md_int_pct)}%</span>
+      {s.md_ref === 'team' && <span className="muted"> (equipa)</span>}
+    </span>
+  )
+}
+
 export function ColorChip({ color, full }: { color: G.SessionColor | null; full?: boolean }) {
   if (!color) return <span className="qchip qchip-none" title="Sem classificação (sessão curta ou poucos treinos)">–</span>
   const c = G.COLORS[color]
@@ -302,6 +317,7 @@ function LastSession({ sessions }: { sessions: G.GpsSession[] }) {
       <h4>
         Última sessão: {dm(last.session_date)} <ColorChip color={last.color} full />{' '}
         {last.intensity_pct != null && <span className="muted small">{G.fmtNum(last.intensity_pct)}% da intensidade de jogo · </span>}
+        {last.md_vol_pct != null && <span className="small">face ao {last.md} típico: <MdCompare s={last} long /> · </span>}
         {last.kind === 'game' ? `jogo vs ${last.opponent ?? last.activity}` : `${last.activity}${last.md ? ` (${last.md})` : ''}`}
       </h4>
       <div className="table-wrap">
@@ -408,7 +424,7 @@ function RecentSessions({ sessions }: { sessions: G.GpsSession[] }) {
       <div className="table-wrap">
         <table className="data gps-table">
           <thead>
-            <tr><th>Dia</th><th>Sessão</th><th>Cor</th><th className="num">Min</th><th className="num">Intens.</th><th className="num">Carga</th><th className="num">Saltos</th><th className="num">&gt; 18 km/h</th></tr>
+            <tr><th>Dia</th><th>Sessão</th><th>Cor</th><th className="num">Min</th><th className="num">Intens.</th><th className="num" title="Face ao mesmo dia do microciclo: V = volume, I = intensidade, em % do típico">vs MD</th><th className="num">Carga</th><th className="num">Saltos</th><th className="num">&gt; 18 km/h</th></tr>
           </thead>
           <tbody>
             {sessions.slice(-10).reverse().map((s) => (
@@ -418,6 +434,7 @@ function RecentSessions({ sessions }: { sessions: G.GpsSession[] }) {
                 <td><ColorChip color={s.color} full /></td>
                 <td className="num">{G.fmtNum(s.minutes)}</td>
                 <td className="num">{s.intensity_pct != null ? `${G.fmtNum(s.intensity_pct)}%` : '–'}</td>
+                <td className="num"><MdCompare s={s} /></td>
                 <td className="num">{G.fmtNum(s.aal)}</td>
                 <td className="num">{G.fmtNum(s.jumps)}</td>
                 <td className="num">{G.fmtNum(s.hsr)}</td>

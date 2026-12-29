@@ -26,6 +26,11 @@ export type GpsSession = {
   source: 'xlsx' | 'print'
   intensity_pct: number | null // % da intensidade do atleta em jogo (migrations 046 e 054)
   color: SessionColor | null
+  // face ao mesmo dia do microciclo (migration 067): % do MD típico do atleta (own) ou da equipa (team)
+  md_vol_pct?: number | null
+  md_int_pct?: number | null
+  md_ref?: 'own' | 'team' | null
+  md_ref_n?: number | null
 }
 
 export type SessionColor = 'red' | 'orange' | 'yellow' | 'green' | 'moderate' | 'game'
@@ -75,6 +80,7 @@ export type Week = {
 }
 
 const COLS_046 = ', intensity_pct, color'
+const COLS_067 = ', md_vol_pct, md_int_pct, md_ref, md_ref_n'
 const COLS = 'id, started_at, session_date, kind, md, activity, opponent, minutes, distance, dist_per_min, hsr, vhsr, jumps, sprints, acc_hi, decelerations, aal, max_speed, sprints_hi, decels_hi, source'
 
 // null quando a tabela ainda não existe (migration por correr) ou não há dados
@@ -93,13 +99,13 @@ export async function loadAllGps(): Promise<TeamSession[] | null> {
 
 // Com as colunas da 046 se já existirem; senão sem elas (a migration pode ainda não ter corrido)
 async function selectSessions(filter: (q: any) => any, extra = ''): Promise<GpsSession[] | null> {
-  for (const cols of [COLS + COLS_046 + extra, COLS + extra]) {
+  for (const cols of [COLS + COLS_046 + COLS_067 + extra, COLS + COLS_046 + extra, COLS + extra]) {
     const { data, error } = await filter(supabase.from('gps_sessions').select(cols)).order('started_at')
     if (error) continue
     return (data ?? []).map((s: any) => {
       const o = { ...s, person_name: s.people?.name }
       delete o.people
-      for (const k of ['minutes', 'distance', 'dist_per_min', 'hsr', 'vhsr', 'aal', 'max_speed', 'intensity_pct']) o[k] = o[k] == null ? null : Number(o[k])
+      for (const k of ['minutes', 'distance', 'dist_per_min', 'hsr', 'vhsr', 'aal', 'max_speed', 'intensity_pct', 'md_vol_pct', 'md_int_pct']) o[k] = o[k] == null ? null : Number(o[k])
       o.color = o.color ?? null
       return o as GpsSession
     })
