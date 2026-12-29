@@ -120,12 +120,13 @@ function Month({ d, month, scope, money, onCategory, onBudgets }: {
       <section className="card">
         <div className="card-head">
           <h3>Despesas por categoria</h3>
-          {scope === 'all' && <button className="ghost small" onClick={onBudgets}>{hasBudgets ? 'Orçamentos' : 'Definir orçamentos'}</button>}
+          {scope !== 'personal' && <button className="ghost small" onClick={onBudgets}>{hasBudgets ? 'Orçamentos' : 'Definir orçamentos'}</button>}
         </div>
         {hasBudgets && (
           <p className="small muted">Categorias com orçamento: {money(s.budgetSpent)} de {money(s.budgetTotal)}</p>
         )}
-        {scope !== 'all' && <p className="small muted">O orçamento conta despesas pessoais e da família: vê-o em "Tudo".</p>}
+        {scope === 'family' && hasBudgets && <p className="small muted">Orçamentos só da família: não contam o que é pessoal.</p>}
+        {scope === 'personal' && <p className="small muted">Os orçamentos veem-se em "Tudo" (geral) e em "Família".</p>}
         {!s.rows.length && <p className="muted small">Sem despesas neste mês. Regista pelo WhatsApp: "gastei 23€ no supermercado".</p>}
         {s.rows.map((r) => {
           const over = r.budget != null && r.spent > r.budget
@@ -141,7 +142,7 @@ function Month({ d, month, scope, money, onCategory, onBudgets }: {
                 <span className={`fin-fill${over ? ' over' : near ? ' near' : ''}`} style={{ width: `${Math.min(100, r.pct ?? share)}%` }} />
               </span>
               <span className="small muted">
-                {r.budget == null ? `${share}% das despesas${scope === 'all' ? ' · sem orçamento' : ''}`
+                {r.budget == null ? `${share}% das despesas${scope === 'personal' ? '' : scope === 'family' ? ' · sem orçamento da família' : ' · sem orçamento geral'}`
                   : over ? `🔴 ${r.pct}% · ${money(r.spent - r.budget)} acima`
                   : `${near ? '⚠️' : '🟢'} ${r.pct}% · restam ${money(r.budget - r.spent)}`}
               </span>
@@ -192,7 +193,7 @@ function Movements({ d, month, scope, money, hidden, catFilter, setCatFilter, on
             <span className="item-row-main">
               <span className="item-row-title">{what || c?.name || KIND_PT[t.kind]}</span>
               <span className="small muted">
-                {fmtDay.format(new Date(t.occurred_on))}{what || !c ? ` · ${c?.name ?? KIND_PT[t.kind]}` : ''}{t.scope === 'family' ? ' · família' : ''}
+                {fmtDay.format(new Date(t.occurred_on))}{what || !c ? ` · ${c?.name ?? KIND_PT[t.kind]}` : ''}{t.scope === 'family' ? ' · família' : ''}{t.recorded_by === 'family' ? ' · 📲 registado pela família' : ''}
               </span>
             </span>
             <span className="fin-num">{t.kind === 'income' ? '+' : ''}{money(F.cents(t.amount))}</span>
@@ -314,12 +315,13 @@ function Categories({ d, month, hidden, onChanged }: { d: F.Data; month: string;
     <>
       <p className="small muted">
         Os orçamentos que mudares valem a partir de {F.monthLabel(month)}; os meses anteriores ficam como estavam. Vazio = sem orçamento.
+        O geral conta pessoal e família; o da família conta só o que é da família. Podes ter um, outro ou ambos.
       </p>
       {(['expense', 'income', 'saving'] as const).map((k) => (
         <section key={k}>
           <h2 className="section-title">{k === 'expense' ? 'Despesas' : k === 'income' ? 'Receitas' : 'Poupança'}</h2>
           {d.categories.filter((c) => c.kind === k).map((c) => (
-            <CategoryRow key={c.id} c={c} month={month} budget={F.budgetFor(d.budgets, c.id, month)} hidden={hidden} onChanged={onChanged} />
+            <CategoryRow key={c.id} c={c} month={month} budget={F.budgetFor(d.budgets, c.id, month)} familyBudget={F.budgetFor(d.budgets, c.id, month, 'family')} hidden={hidden} onChanged={onChanged} />
           ))}
         </section>
       ))}
@@ -343,8 +345,8 @@ function Categories({ d, month, hidden, onChanged }: { d: F.Data; month: string;
   )
 }
 
-function CategoryRow({ c, month, budget, hidden, onChanged }: {
-  c: F.Category; month: string; budget: number | null; hidden: boolean; onChanged: (text: string) => Promise<void>
+function CategoryRow({ c, month, budget, familyBudget, hidden, onChanged }: {
+  c: F.Category; month: string; budget: number | null; familyBudget: number | null; hidden: boolean; onChanged: (text: string) => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(c.name)
@@ -352,27 +354,30 @@ function CategoryRow({ c, month, budget, hidden, onChanged }: {
   const [family, setFamily] = useState(c.family_default)
   const [active, setActive] = useState(c.active)
   const [amount, setAmount] = useState(budget ? F.amountInput(budget / 100) : '')
+  const [famAmount, setFamAmount] = useState(familyBudget ? F.amountInput(familyBudget / 100) : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   function toggle() {
     // Abre sempre com o que está gravado
     setName(c.name); setEmoji(c.emoji); setFamily(c.family_default); setActive(c.active)
-    setAmount(budget ? F.amountInput(budget / 100) : ''); setError(null)
+    setAmount(budget ? F.amountInput(budget / 100) : ''); setFamAmount(familyBudget ? F.amountInput(familyBudget / 100) : ''); setError(null)
     setOpen(!open)
   }
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!name.trim()) return setError('A categoria precisa de um nome.')
     const n = amount.trim() ? F.parseAmount(amount) : 0
-    if (n == null) return setError('Escreve um orçamento válido, por exemplo 200, ou deixa vazio.')
+    const fam = famAmount.trim() ? F.parseAmount(famAmount) : 0
+    if (n == null || fam == null) return setError('Escreve um orçamento válido, por exemplo 200, ou deixa vazio.')
     setBusy(true)
     setError(null)
     try {
       if (name.trim() !== c.name || (emoji.trim() || '💶') !== c.emoji || family !== c.family_default || active !== c.active) {
         await F.saveCategory({ name: name.trim(), emoji: emoji.trim() || '💶', family_default: family, active }, c.id)
       }
-      if (c.kind === 'expense' && F.cents(n) !== (budget ?? 0)) await F.setBudget(c.id, month, n)
+      if (c.kind === 'expense' && F.cents(n) !== (budget ?? 0)) await F.setBudget(c.id, 'all', month, n)
+      if (c.kind === 'expense' && F.cents(fam) !== (familyBudget ?? 0)) await F.setBudget(c.id, 'family', month, fam)
       setOpen(false)
       await onChanged(`✓ ${name.trim()} guardada.`)
     } catch (err) { setError(msg(err)) } finally { setBusy(false) }
@@ -386,14 +391,21 @@ function CategoryRow({ c, month, budget, hidden, onChanged }: {
           <span className={c.active ? '' : 'muted'}>{c.name}</span>
           {(c.family_default || !c.active) && <span className="small muted">{[c.family_default && 'família por omissão', !c.active && 'desativada'].filter(Boolean).join(' · ')}</span>}
         </span>
-        {c.kind === 'expense' && <span className={budget ? 'fin-num' : 'small muted'}>{budget ? (hidden ? '••• €' : F.eur(budget)) : 'sem orçamento'}</span>}
+        {c.kind === 'expense' && (
+          <span className="fin-budgets">
+            {budget != null && <span className="fin-num">{hidden ? '••• €' : F.eur(budget)}</span>}
+            {familyBudget != null && <span className="fin-num small">família {hidden ? '••• €' : F.eur(familyBudget)}</span>}
+            {budget == null && familyBudget == null && <span className="small muted">sem orçamento</span>}
+          </span>
+        )}
       </button>
     )
   }
   return (
     <form className={`card stack${busy ? ' busy' : ''}`} onSubmit={submit}>
       <div className="fin-form">
-        {c.kind === 'expense' && <label>Orçamento mensal (€)<input inputMode="decimal" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="sem orçamento" /></label>}
+        {c.kind === 'expense' && <label>Orçamento geral (€/mês)<input inputMode="decimal" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="sem orçamento" /></label>}
+        {c.kind === 'expense' && <label>Só família (€/mês)<input inputMode="decimal" value={famAmount} onChange={(e) => setFamAmount(e.target.value)} placeholder="sem orçamento" /></label>}
         <label>Nome<input maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label>Emoji<input maxLength={8} value={emoji} onChange={(e) => setEmoji(e.target.value)} /></label>
       </div>
